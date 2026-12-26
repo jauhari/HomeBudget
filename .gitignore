@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+~$*
+.~lock*
+# Data keuangan asli jangan masuk git
+pribadi/
+*.csv
+*pribadi*.xlsx
