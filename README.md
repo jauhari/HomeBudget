@@ -1,6 +1,6 @@
 # HomeBudget
 
-Anggaran rumah tangga dalam satu file Excel berumus, bahasa Indonesia dan Rupiah. Tempel mutasi rekening, sisanya terhitung sendiri.
+Anggaran rumah tangga dalam satu file berumus untuk Excel atau Google Sheets, bahasa Indonesia dan Rupiah. Tempel mutasi rekening, sisanya terhitung sendiri.
 
 | File | Isi |
 |---|---|
@@ -19,6 +19,12 @@ Anggaran rumah tangga dalam satu file Excel berumus, bahasa Indonesia dan Rupiah
 5. Isi sel kuning di **Utang**, **Tagihan**, dan **Tabungan**.
 
 Tiap akhir bulan, tempel mutasi baru di bawah yang lama, majukan "Bulan yang dicek", lalu buka **CekBulanan**.
+
+## Memakai di Google Sheets
+
+1. Unggah `anggaran-rumah-kosong.xlsx` ke Google Drive, klik kanan, lalu **Buka dengan > Google Spreadsheet**.
+2. Di **File > Setelan**, ubah lokal menjadi **Indonesia** sebelum mengisi data. Tanpa ini, 05/12/2026 bisa terbaca 12 Mei.
+3. Lanjutkan langkah 2-5 di atas. Kalau ingin mengisi berdua, bagikan file dari tombol **Bagikan**.
 
 ## Isi
 

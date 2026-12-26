@@ -1,6 +1,7 @@
 """Membangun workbook, menghitungnya dengan LibreOffice, lalu mencocokkan dengan hitungan Python yang terpisah."""
 import datetime as dt
 import math
+import re
 import shutil
 import subprocess
 import sys
@@ -189,7 +190,8 @@ def test_cek_bulanan(wb):
     sesuai = sum(kat[k, 11] <= batas[k] * 1.05 for k in kons) / len(kons)
     skor = 40 * sesuai + 30 * min(1, kat["Tabungan", 11] / batas["Tabungan"]) + 20 * min(1, kat["Cicilan Utang", 11] / batas["Cicilan Utang"])
     skor += 10 * (15_000_000 >= keluar + kat["Tabungan", 11] + kat["Cicilan Utang", 11])
-    assert (ws["B10"].value, ws["G51"].value) == (keluar, round(skor))
+    assert (ws["B9"].value, ws["B10"].value, ws["G51"].value) == (15_000_000, keluar, round(skor))
+    assert [ws[f"{k}51"].value for k in "BCDE"] == [15_000_000, keluar, kat["Tabungan", 11], kat["Cicilan Utang", 11]]
     assert ws["B7"].value.startswith("Makan di Luar lewat")
 
 
@@ -209,6 +211,7 @@ def test_kasus_tepi(tmp_path):
         t[f"A{n}"], t[f"B{n}"], t[f"C{n}"] = dt.date(2026, 11, 29), "TOKO ANEH", 77_000
         t[f"A{n+1}"], t[f"B{n+1}"], t[f"C{n+1}"] = "30-11-2026x", "NETFLIX", 1_000
         t[f"A{n+2}"], t[f"B{n+2}"], t[f"C{n+2}"], t[f"E{n+2}"] = dt.date(2026, 11, 30), "SHOPEE", 50_000, "Hiburan"
+        t[f"A{n+3}"], t[f"B{n+3}"], t[f"C{n+3}"], t[f"E{n+3}"] = dt.date(2026, 10, 30), "SHOPEE", 1_000, "Salah Ketik"
         wb["Utang"][f"D{B.U1}"] = 100_000
         wb["Utang"]["B4"] = 0
         wb["Pengaturan"]["B7"] = dt.date(2027, 2, 1)
@@ -216,7 +219,7 @@ def test_kasus_tepi(tmp_path):
         wb["Tabungan"]["B9"] = 700_000
     w = hitung(tmp_path, ubah=ubah)
     assert galat(w) == []
-    assert [w["Petunjuk"][f"C{r}"].value for r in (18, 19)] == [1, 1]
+    assert [w["Petunjuk"][f"C{r}"].value for r in (18, 19, 21)] == [1, 1, 1]
     assert w["CekBulanan"]["B14"].value == 77_000
     cek = tabel(w["CekBulanan"], 20, 41)
     assert w["CekBulanan"][f"D{cek['Hiburan']}"].value == rekap()[0]["Hiburan", 11] + 50_000
@@ -228,6 +231,39 @@ def test_kasus_tepi(tmp_path):
     assert w["Tagihan"]["C68"].value == 300_000
     tab = w["Tabungan"]
     assert tab["N20"].value == tab["I20"].value - 700_000 and tab["N14"].value == tab["I14"].value
+
+
+def argumen(rumus, buka):
+    """Argumen tingkat atas dari pemanggilan fungsi yang kurung bukanya di posisi `buka`."""
+    out, dalam, kutip, awal = [], 0, False, buka + 1
+    for i in range(buka, len(rumus)):
+        c = rumus[i]
+        if c == '"':
+            kutip = not kutip
+        elif not kutip:
+            dalam += (c == "(") - (c == ")")
+            if dalam == 0 or (c == "," and dalam == 1):
+                out.append(rumus[awal:i])
+                awal = i + 1
+            if dalam == 0:
+                return out
+
+
+def test_kompatibel_google_sheets(tmp_path):
+    """SUMIFS/COUNTIFS dengan rentang sebagai kriteria hanya jalan di Excel; dropdown tidak boleh diawali '='."""
+    wb = openpyxl.load_workbook(B.buat(tmp_path / "x.xlsx", False))
+    larik = re.compile(r"\$?[A-Z]+\$?\d+:\$?[A-Z]+\$?\d+")
+    for ws in wb:
+        for dv in ws.data_validations.dataValidation:
+            assert not dv.formula1.startswith("=")
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and c.value.startswith("="):
+                    for m in re.finditer(r"(SUMIFS|COUNTIFS?|SUMIF)\(", c.value):
+                        a = argumen(c.value, m.end() - 1)
+                        kriteria = a[2::2] if m[1] == "SUMIFS" else a[1::2]
+                        assert not any(larik.search(k) for k in kriteria), f"{ws.title}!{c.coordinate}"
+    assert sum(dv.formula1 == B.KAT for ws in wb for dv in ws.data_validations.dataValidation) == 2
 
 
 def test_kosong(kosong):

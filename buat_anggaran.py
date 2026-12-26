@@ -29,6 +29,7 @@ TX1, TX2 = 6, 2005        # baris Transaksi
 KM1, KM2 = 5, 154         # baris Kamus
 KT1 = 15                  # baris kategori pertama di Anggaran
 KT2 = KT1 + len(D.KATEGORI) - 1
+HB1, HB2 = 5, 4 + len(D.KATEGORI)  # baris Hitung_Bulanan
 BULAN_JADWAL = 240        # 20 tahun
 N_UTANG = 6
 
@@ -120,7 +121,7 @@ class Lembar:
             c.fill = ISI(ABU)
 
     def pilihan(self, sel, sumber):
-        dv = DataValidation(type="list", formula1=sumber if sumber.startswith("=") else f'"{sumber}"', allow_blank=True)
+        dv = DataValidation(type="list", formula1=sumber if "!" in sumber else f'"{sumber}"', allow_blank=True)
         self.ws.add_data_validation(dv)
         dv.add(sel)
 
@@ -192,7 +193,7 @@ def transaksi(wb, contoh):
         s.isi(f"F{r}", f'=IF(B{r}="","",IF(E{r}<>"",E{r},IF(I{r}=0,"Belum dikategorikan",INDEX(Kamus!$C${KM1}:$C${KM2},I{r}))))')
         s.isi(f"G{r}", f'=IF(ISNUMBER(A{r}),DATE(YEAR(A{r}),MONTH(A{r}),1),"")', BLN)
         s.isi(f"H{r}", f'=IF(OR(B{r}="",I{r}=0),"",INDEX(Kamus!$B${KM1}:$B${KM2},I{r}))')
-    s.pilihan(f"E{TX1}:E{TX2}", f"={KAT}")
+    s.pilihan(f"E{TX1}:E{TX2}", KAT)
     s.merah(f"F{TX1}:F{TX2}", f'$F{TX1}="Belum dikategorikan"')
     s.merah(f"A{TX1}:A{TX2}", f'AND($A{TX1}<>"",NOT(ISNUMBER($A{TX1})))')
     s.ws.freeze_panes = f"C{TX1}"
@@ -207,7 +208,7 @@ def kamus(wb):
         k = D.KAMUS[r - KM1] if r - KM1 < len(D.KAMUS) else (None,) * 4
         for kol, v in zip("ABCD", k):
             s.isi(f"{kol}{r}", v, input=True)
-    s.pilihan(f"C{KM1}:C{KM2}", f"={KAT}")
+    s.pilihan(f"C{KM1}:C{KM2}", KAT)
     s.pilihan(f"D{KM1}:D{KM2}", "Langganan,Biaya,Bisa nego")
     s.ws.freeze_panes = "A5"
 
@@ -591,8 +592,8 @@ def cek_bulanan(wb, P):
         s.ws.merge_cells(f"B{r}:H{r}")
         s.isi(f"A{r}", l); s.isi(f"B{r}", f"=IF({ada},{f},{kosong})", wrap=True)
         s.ws.row_dimensions[r].height = 28
-    jml = lambda arah, *sf: "+".join(f"SUMPRODUCT(({SIFAT}=\"{x}\")*({KAT}<>\"\")*SUMIFS({TX[arah]},{TX['kat']},{KAT},{TX['bln']},$B$4))" for x in sf)
-    s.kartu(9, "Pemasukan bulan ini", f"={jml('masuk', 'Pemasukan')}-({jml('keluar', 'Pemasukan')})", RP)
+    masuk = [r for r, (_, sf) in enumerate(D.KATEGORI, KT1) if sf == "Pemasukan"]
+    s.kartu(9, "Pemasukan bulan ini", "=" + "+".join(f'IF(Anggaran!$A${r}="",0,{neto(f"Anggaran!$A${r}", "$B$4", "Pemasukan")})' for r in masuk), RP)
     s.kartu(10, "Pengeluaran bulan ini", f"=SUM(D{t1}:D{kons})", RP)
     s.kartu(11, "Tabungan bertambah", f"=D{t2}", RP)
     s.kartu(12, "Dibayarkan ke utang", f"=D{t2-1}", RP, "Termasuk bunga.")
@@ -630,20 +631,39 @@ def cek_bulanan(wb, P):
     s.ws.column_dimensions["H"].width = 58
     for i, r in enumerate(range(51, 63)):
         s.isi(f"A{r}", f"=EDATE({P['dasar']},3)" if i == 0 else f"=EDATE(A{r-1},1)", BLN, rata="left")
-        pakai = lambda sf, a="keluar", b="masuk": f"SUMPRODUCT({pilih_sifat(sf)}*({KAT}<>\"\")*(SUMIFS({TX[a]},{TX['kat']},{KAT},{TX['bln']},$A{r})-SUMIFS({TX[b]},{TX['kat']},{KAT},{TX['bln']},$A{r})))"
+        kol = L(3 + i)
+        neto_bln, sifat_bln = (f"Hitung_Bulanan!${k}${HB1}:${k}${HB2}" for k in (kol, "B"))
+        pakai = lambda *sf: "=" + "+".join(f'SUMIFS({neto_bln},{sifat_bln},"{x}")' for x in sf)
         K = ("Tetap", "Kebutuhan", "Keinginan", "Tak Terduga")
-        s.isi(f"B{r}", "=" + pakai(("Pemasukan",), "masuk", "keluar"), RP)
-        s.isi(f"C{r}", "=" + pakai(K), RP)
-        s.isi(f"D{r}", "=" + pakai(("Tabungan",)), RP)
-        s.isi(f"E{r}", "=" + pakai(("Utang",)), RP)
+        s.isi(f"B{r}", pakai("Pemasukan"), RP)
+        s.isi(f"C{r}", pakai(*K), RP)
+        s.isi(f"D{r}", pakai("Tabungan"), RP)
+        s.isi(f"E{r}", pakai("Utang"), RP)
         sf = pilih_sifat(K)
-        netk = f"(SUMIFS({TX['keluar']},{TX['kat']},{KAT},{TX['bln']},$A{r})-SUMIFS({TX['masuk']},{TX['kat']},{KAT},{TX['bln']},$A{r}))"
         ada_r = f"COUNTIFS({TX['bln']},$A{r})>0"
-        s.isi(f"F{r}", f'=IF({ada_r},SUMPRODUCT({sf}*({KAT}<>"")*({netk}<={BATAS}*(1+{P["toleransi"]})))/MAX(1,SUMPRODUCT({sf}*({KAT}<>""))),0)', PCT)
+        s.isi(f"F{r}", f'=IF({ada_r},SUMPRODUCT({sf}*({KAT}<>"")*({neto_bln}<={BATAS}*(1+{P["toleransi"]})))/MAX(1,SUMPRODUCT({sf}*({KAT}<>""))),0)', PCT)
         rasio = lambda x, sfx: f"IF({batas_sifat(sfx)}>0,MAX(0,MIN(1,{x}/{batas_sifat(sfx)})),1)"
         s.isi(f"G{r}", f'=IF({ada_r},ROUND(40*F{r}+30*{rasio(f"D{r}", "Tabungan")}+20*{rasio(f"E{r}", "Utang")}+10*(B{r}>=C{r}+D{r}+E{r}),0),"")', "0", tebal=True)
         s.isi(f"H{r}", f'=IF(G{r}="","",{bln(f"A{r}")}&": "&G{r}&"/100, keluar "&{rp(f"C{r}")}&", nabung "&{rp(f"D{r}")})')
     s.ws.freeze_panes = "A4"
+
+
+def hitung_bulanan(wb):
+    """Neto per kategori per bulan. Dipisah karena SUMIFS di Google Sheets tidak menerima larik kriteria."""
+    s = Lembar(wb, "Hitung_Bulanan", "Perhitungan CekBulanan", "Otomatis, jangan diubah. Jumlah bersih per kategori untuk 12 bulan catatan skor.", [30, 16] + [14] * 12 + [16], "9AA5B1")
+    s.kepala(4, ["Kategori", "Sifat"] + [None] * 12 + ["Jumlah transaksi"])
+    for i in range(12):
+        c = s.ws.cell(4, 3 + i, f"=CekBulanan!$A${51 + i}")
+        c.number_format = BLN
+    for r, (_, sifat) in enumerate(D.KATEGORI, HB1):
+        src = KT1 + r - HB1
+        s.isi(f"A{r}", f'=IF(Anggaran!A{src}="","",Anggaran!A{src})')
+        s.isi(f"B{r}", f"=Anggaran!B{src}")
+        for i in range(12):
+            k = L(3 + i)
+            s.isi(f"{k}{r}", f'=IF($A{r}="",0,{neto(f"$A{r}", f"{k}$4", sifat)})', RP)
+        s.isi(f"O{r}", f'=IF($A{r}="",0,COUNTIF({TX["kat"]},$A{r}))', INT)
+    s.ws.freeze_panes = "C5"
 
 
 # ---------------------------------------------------------------- 7. Bersama
@@ -736,7 +756,7 @@ def petunjuk(wb, contoh):
         ("Belum dikategorikan", "Tambah kata kunci di Kamus atau isi kolom E di Transaksi", f'COUNTIF({T("F")},"Belum dikategorikan")'),
         ("Tanggal tidak terbaca", "Ketik ulang sebagai tanggal; teks tidak ikut dihitung", f'SUMPRODUCT(({T("B")}<>"")*(1-ISNUMBER({T("A")})))'),
         ("Jumlah bukan angka", "Hapus 'Rp', spasi, dan tanda baca dari jumlah", f'SUMPRODUCT(({T("C")}<>"")*(1-ISNUMBER({T("C")})))+SUMPRODUCT(({T("D")}<>"")*(1-ISNUMBER({T("D")})))'),
-        ("Kategori tidak dikenal", "Nama kategori di Kamus/Transaksi tidak ada di Anggaran", f'SUMPRODUCT(({T("F")}<>"")*({T("F")}<>"Belum dikategorikan")*(COUNTIF({KAT},{T("F")})=0))'),
+        ("Kategori tidak dikenal", "Samakan nama kategori di Kamus/Transaksi dengan Anggaran, tanpa nama dobel", f'ABS(SUMPRODUCT(({T("F")}<>"")*({T("F")}<>"Belum dikategorikan"))-SUM(Hitung_Bulanan!$O${HB1}:$O${HB2}))'),
     ]
     for r, (a, b, f) in enumerate(cek, 18):
         s.isi(f"A{r}", a); s.isi(f"B{r}", b); s.isi(f"C{r}", "=" + f, "0", tebal=True)
@@ -759,7 +779,7 @@ def buat(tujuan, contoh):
     P = pengaturan(wb, contoh)
     assert P["rencana"] == "Pengaturan!$B$7"  # dirujuk Utang
     transaksi(wb, contoh); kamus(wb); anggaran(wb, P); kebocoran(wb, P)
-    tagihan(wb, P, contoh); tabungan(wb, P, contoh); utang(wb, contoh); cek_bulanan(wb, P); bersama(wb, P, contoh)
+    tagihan(wb, P, contoh); tabungan(wb, P, contoh); utang(wb, contoh); cek_bulanan(wb, P); hitung_bulanan(wb); bersama(wb, P, contoh)
     urut = ["Petunjuk", "Pengaturan", "Transaksi", "Kamus", "Anggaran", "Kebocoran", "Tagihan", "Tabungan", "Utang", "CekBulanan", "Bersama"]
     wb._sheets.sort(key=lambda w: urut.index(w.title) if w.title in urut else 99)
     wb.active = 0
