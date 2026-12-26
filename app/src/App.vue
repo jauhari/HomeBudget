@@ -73,10 +73,10 @@ nav span { position: relative; display: inline-block; padding: 4px 0 6px; }
 nav span::after { content: ''; position: absolute; left: -2px; right: -2px; bottom: 0; height: 3px; border-radius: 2px; background: var(--pen); transform: scaleX(0); transform-origin: left; transition: transform 200ms var(--ease); }
 nav [aria-current] { color: var(--ink); }
 nav [aria-current] span::after { transform: none; }
-nav .add { height: 46px; border-radius: 8px; background: var(--pen-fill); color: #fff; font-size: 16px; font-weight: 700; margin: 0 4px; }
+nav .add { height: 46px; border-radius: 8px; background: var(--pen-fill); color: var(--on-pen); font-size: 16px; font-weight: 700; margin: 0 4px; }
 nav .add:active { transform: scale(0.96); }
-.foot { padding: 0 var(--gutter); padding-bottom: calc(var(--nav) + 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 14px; color: var(--on-wall-2); }
-main :deep(.page) { padding-bottom: 14px; }
+.foot { padding: 0 var(--gutter); padding-bottom: calc(var(--nav) + 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 14px; color: var(--ink-2); }
+main { overflow-x: clip; }
 .toast {
   position: fixed; z-index: 20; left: 12px; right: 12px; bottom: calc(max(var(--nav), 12px) + 12px); margin: 0 auto; max-width: 460px; min-height: 52px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 18px; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 15px;
@@ -85,7 +85,8 @@ main :deep(.page) { padding-bottom: 14px; }
 .toast-enter-active, .toast-leave-active { transition: transform 220ms var(--ease), opacity 160ms; }
 .toast-enter-from, .toast-leave-to { transform: translateY(12px); opacity: 0; }
 @media (min-width: 960px) {
-  nav { position: sticky; inset: 0 0 auto; height: 68px; grid-template-columns: repeat(2, auto) auto repeat(2, auto); justify-content: start; gap: 28px; padding: 0 max(24px, calc(50vw - 536px)); border: 0; border-bottom: 1px solid var(--line); }
+  nav { --ink: #fff; --ink-2: #b9d8c8; --pen: #fff; --pen-fill: #fff; --on-pen: #0b3f2e; background: var(--board);
+    position: sticky; inset: 0 0 auto; height: 68px; grid-template-columns: repeat(2, auto) auto repeat(2, auto); justify-content: start; gap: 28px; padding: 0 max(24px, calc(50vw - 536px)); border: 0; }
   nav button { font-size: 16px; }
   nav .add { order: 9; padding: 0 28px; justify-self: end; margin: 0 0 0 12px; }
   .foot { max-width: 1120px; margin: 0 auto; padding: 0 24px 40px; }

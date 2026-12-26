@@ -2,7 +2,7 @@
 // Satu formulir untuk gaji, tagihan, utang, dan tujuan tabungan.
 import { computed, reactive, ref } from 'vue'
 import { addMonths, monthTitle } from '../lib/dates'
-import { debts, drop, goals, need, say, saveBook, thisMonth, uid, upsert, classify } from '../lib/store'
+import { debts, drop, dropIncome, goals, need, saveIncome, say, thisMonth, uid, upsert, classify } from '../lib/store'
 import type { Bill, Debt, Goal, Income } from '../lib/types'
 import Choice from '../ui/Choice.vue'
 import MoneyInput from '../ui/MoneyInput.vue'
@@ -39,10 +39,7 @@ function save(): void {
     if (!(day >= 1 && day <= 31)) return fail('Tanggal diisi 1 sampai 31.')
   }
   if (kind === 'incomes') {
-    upsert('incomes', { id, name, amount: f.amount, day })
-    // Rencana pemasukan mengikuti daftar gaji selama belum lebih besar.
-    const total = need.value.incomes.reduce((s, x) => s + x.amount, 0), first = need.value.categories.find((c) => c.kind === 'Pemasukan')
-    if (first && first.limit < total) saveBook({ categories: need.value.categories.map((c) => (c === first ? { ...c, limit: total } : c)) })
+    saveIncome({ id, name, amount: f.amount, day })
   } else if (kind === 'bills') {
     if (!f.category) return fail('Pilih kategorinya.')
     upsert('bills', { id, name, amount: f.amount, day, category: f.category, canAutopay: f.canAutopay, autopay: f.canAutopay && f.autopay, ...(isDebt.value && f.debtId ? { debtId: f.debtId } : {}) })
@@ -62,7 +59,8 @@ function save(): void {
   sheet.value!.close()
 }
 function remove(): void {
-  drop(kind, b!.id!, `${b!.name} dihapus. Catatan pembayarannya tetap ada.`)
+  if (kind === 'incomes') dropIncome(old as Income)
+  else drop(kind, b!.id!, `${b!.name} dihapus. Catatan pembayarannya tetap ada.`)
   sheet.value!.close()
 }
 const shift = (n: number) => { const to = addMonths(f.deadline ?? thisMonth.value, n); if (to >= thisMonth.value) f.deadline = to }

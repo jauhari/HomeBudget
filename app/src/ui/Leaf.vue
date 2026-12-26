@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import { dayOf, DAYS, monthLength, weekday } from '../lib/dates'
 import { brief } from '../lib/money'
-import { billPaid, byDay, need, now } from '../lib/store'
+import { billPaid, byDay, need, now, salaries } from '../lib/store'
 import type { Month } from '../lib/types'
 import { flashed, selected } from './state'
 
@@ -21,13 +21,13 @@ const cells = computed(() => {
   const m = props.month
   return Array.from({ length: monthLength(m) }, (_, i) => {
     const day = dayOf(m, i + 1)
-    let out = 0
-    for (const e of byDay.value.get(day) ?? []) if (e.type === 'expense') out += e.amount
+    let out = 0, inn = 0
+    for (const e of byDay.value.get(day) ?? []) if (e.type === 'expense') out += e.amount; else inn += e.amount
     const bills = need.value.bills.filter((b) => dayOf(m, b.day) === day)
     const paid = bills.filter((b) => billPaid(b, m)).length
-    const payday = need.value.incomes.some((x) => dayOf(m, x.day) === day)
+    const payday = salaries.value.some((x) => dayOf(m, x.day) === day)
     const label = bills.length ? `Tagihan ${bills.map((b) => b.name).join(', ')}${paid === bills.length ? ', lunas' : ''}` : ''
-    return { day, n: i + 1, out, payday, ring: bills.length > 0, struck: bills.length > 0 && paid === bills.length, label, red: weekday(day) === 0, style: i % 3 }
+    return { day, n: i + 1, out, inn, payday, ring: bills.length > 0, struck: bills.length > 0 && paid === bills.length, label, red: weekday(day) === 0, style: i % 3 }
   })
 })
 const lead = computed(() => weekday(dayOf(props.month, 1)))
@@ -56,7 +56,8 @@ function arrow(e: KeyboardEvent): void {
           <svg v-if="c.ring" viewBox="0 0 48 48" aria-hidden="true" :class="{ struck: c.struck }"><path :d="RINGS[c.style]" /><path class="strike" pathLength="1" :d="STRIKES[c.style]" /></svg>
           <b>{{ c.n }}</b>
         </span>
-        <small>{{ c.out ? brief(c.out) : c.payday ? 'gajian' : '' }}</small>
+        <small v-if="c.inn" class="in">+{{ brief(c.inn) }}</small>
+        <small v-if="c.out || !c.inn">{{ c.out ? brief(c.out) : c.payday ? 'gajian' : '' }}</small>
         <span v-if="c.label" class="sr">{{ c.label }}</span>
       </button>
     </div>
@@ -66,7 +67,7 @@ function arrow(e: KeyboardEvent): void {
 <style scoped>
 .leaf { background: var(--paper); padding: 0 10px 12px; }
 .week, .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.week { font-size: 13px; font-weight: 600; color: var(--ink-2); text-align: center; border-bottom: 2px solid var(--ink); padding-bottom: 6px; margin-bottom: 6px; }
+.week { font-size: 13px; font-weight: 600; color: var(--ink-2); text-align: center; border-bottom: 1px solid var(--ink); padding-bottom: 6px; margin-bottom: 6px; }
 button { position: relative; display: grid; justify-items: center; padding: 2px 0 5px; min-height: 60px; align-content: start; border-radius: 6px; }
 .date { position: relative; display: grid; place-items: center; width: 40px; height: 38px; }
 .date b { position: relative; font-size: 25px; line-height: 1; font-weight: 800; font-stretch: 75%; }
@@ -75,22 +76,22 @@ button { position: relative; display: grid; justify-items: center; padding: 2px 
 .future.red .date b { opacity: 0.75; }
 small { font-size: 11.5px; line-height: 1.2; font-weight: 500; color: var(--ink-2); font-stretch: 90%; }
 button[aria-pressed='true'] { background: var(--fill); }
-.today .date { background: var(--stabilo); color: #17233b; }
-.today.red .date { color: #a5101e; }
+.in { color: var(--pen); font-weight: 650; }
+.today .date { background: var(--pen-fill); color: var(--on-pen); border-radius: 8px; }
 svg { position: absolute; inset: -3px -4px; width: 48px; height: 44px; fill: none; stroke: var(--pen); stroke-width: 2; stroke-linecap: round; overflow: visible; }
-.today svg { stroke: #1f49d6; }
+.today svg { inset: 0; width: 40px; height: 38px; stroke: var(--on-pen); }
 .strike { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset 300ms var(--ease), opacity 1ms 300ms; }
 .struck .strike { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset 300ms var(--ease), opacity 1ms; }
-button::after { content: ''; position: absolute; inset: 3px 2px; background: var(--stabilo); mix-blend-mode: multiply; transform: scaleX(0); transform-origin: left; pointer-events: none; }
-@media (prefers-color-scheme: dark) { button::after { mix-blend-mode: normal; opacity: 0.35; } }
+button::after { content: ''; position: absolute; inset: 3px 2px; background: var(--pen); opacity: 0.22; border-radius: 6px; transform: scaleX(0); transform-origin: left; pointer-events: none; }
 .flash::after { animation: sweep 900ms var(--ease); }
-@keyframes sweep { 0% { transform: scaleX(0); } 40%, 70% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+@keyframes sweep { 0% { transform: scaleX(0); } 40%, 70% { transform: scaleX(1); opacity: 0.22; } 100% { transform: scaleX(1); opacity: 0; } }
 @media (min-width: 960px) {
   .leaf { padding: 0 22px 20px; }
   button { min-height: 82px; padding-top: 6px; }
   .date { width: 48px; height: 44px; }
   .date b { font-size: 32px; }
   svg { inset: -4px -5px; width: 58px; height: 52px; }
+  .today svg { inset: 0; width: 48px; height: 44px; }
   small { font-size: 13px; }
 }
 </style>

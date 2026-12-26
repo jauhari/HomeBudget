@@ -15,7 +15,7 @@ const parts = computed(() => {
   const ok = spend.filter((r) => r.status !== 'Jebol').length
   return [
     { name: 'Sesuai batas', got: p.limits, of: 40, say: `${ok} dari ${spend.length} kategori` },
-    { name: 'Tabungan', got: p.savings, of: 30, say: `${rupiah(report.value.savings)} dari ${rupiah(plan.value.savings)}` },
+    { name: 'Tabungan', got: p.savings, of: 30, say: plan.value.savings ? `${rupiah(report.value.savings)} dari ${rupiah(plan.value.savings)}` : 'Belum ada rencana tabungan' },
     { name: 'Bayar utang', got: p.debt, of: 20, say: plan.value.debt ? `${rupiah(report.value.debt)} dari ${rupiah(plan.value.debt)}` : 'Tidak ada utang' },
     { name: 'Kas tidak minus', got: p.cash, of: 10, say: p.cash ? 'Ya' : 'Belum' },
   ]
@@ -39,7 +39,7 @@ function accept(): void {
 
 <template>
   <div class="page">
-    <section class="wall"><MonthNav /></section>
+    <section class="board"><MonthNav /></section>
 
     <section v-if="!report.hasData" class="paper">
       <h2>Belum ada catatan di {{ monthName(month) }}</h2>

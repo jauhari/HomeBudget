@@ -73,11 +73,12 @@ function key(e: KeyboardEvent): void {
       </template>
       <g v-for="(s, k) in series" v-else :key="s.name"><path v-for="(v, i) in s.values" :key="i" :d="bar(v, i, k)" :fill="s.color" :opacity="at === null || at === i ? 1 : 0.35" /></g>
     </svg>
-    <table class="sr">
+    <!-- Dibungkus: tabel tidak mau dikecilkan jadi 1 piksel dan akan memanjangkan halaman. -->
+    <div class="sr"><table>
       <caption>{{ label }}</caption>
       <tr><th /><th v-for="s in series" :key="s.name">{{ s.name }}</th></tr>
       <tr v-for="(t, i) in xs" :key="i"><th>{{ t }}</th><td v-for="s in series" :key="s.name">{{ rupiah(s.values[i] ?? 0) }}</td></tr>
-    </table>
+    </table></div>
   </figure>
 </template>
 

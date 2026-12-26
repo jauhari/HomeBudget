@@ -1,8 +1,8 @@
 // Mesin hitung. Semua rumus sama dengan workbook Excel (buat_anggaran.py) dan diuji
 // terhadap angka di anggaran-rumah-contoh.xlsx; lihat tests/calc.test.ts.
-import { addMonths, monthLength, monthOf, monthsBetween } from './dates'
+import { addDays, addMonths, dayOf, monthLength, monthOf, monthsBetween } from './dates'
 import { rupiah } from './money'
-import type { Assumptions, Bill, Book, Category, Debt, DebtMethod, Entry, Flag, Goal, Income, Kind, Month, Rule } from './types'
+import type { Assumptions, Bill, Book, Category, Day, Debt, DebtMethod, Entry, Flag, Goal, Income, Kind, Month, Rule } from './types'
 
 export const ASSUMPTIONS: Assumptions = {
   cutNeeds: 0.05, cutWants: 0.2, surprise: 0.02, savingsTarget: 0.1, freeMoney: 0.1, emergencyMonths: 3,
@@ -397,3 +397,67 @@ export const negotiationScript = (n: Negotiable): { step: string; say: string }[
   { step: 'Kalau ditawari', say: 'Berlaku berapa bulan? Ada kontrak baru, denda, atau manfaat yang hilang?' },
   { step: 'Tutup', say: 'Terima kasih. Tolong kirim rinciannya lewat email atau SMS. Boleh saya catat nama Anda dan nomor laporannya?' },
 ]
+
+// ---------------------------------------------------------------- Penghasilan tidak tentu
+export const HORIZON = 30
+export const RUNWAY = 90
+export interface Due { day: Day; amount: number }
+
+/** Tagihan yang belum dibayar: yang terlambat bulan ini jatuh hari ini, sisanya sesuai tanggal. */
+export function upcoming(bills: readonly Bill[], today: Day, days: number, paid: (b: Bill, m: Month) => boolean): Due[] {
+  const end = addDays(today, days - 1), out: Due[] = []
+  for (let m = monthOf(today); m <= monthOf(end); m = addMonths(m, 1))
+    for (const b of bills) {
+      const day = dayOf(m, b.day)
+      if (day <= end && !paid(b, m)) out.push({ day: day < today ? today : day, amount: b.amount })
+    }
+  return out
+}
+
+export interface CashInput {
+  today: Day
+  /** Uang yang ada sebelum belanja hari ini. */
+  cash: number
+  /** Pemasukan tidak tentu di bulan sepi. */
+  lean: number
+  /** Belanja lentur per hari menurut batas. */
+  daily: number
+  salaries: readonly Income[]
+  dues: readonly Due[]
+}
+export interface CashPlan {
+  /** Belanja per hari yang masih menyisakan uang untuk semua tagihan 30 hari ke depan. */
+  safe: number
+  /** Kekurangan terbesar untuk tagihan, walau tidak belanja sama sekali; 0 bila cukup. */
+  short: number
+  shortDay: Day
+  /** Uang yang tetap menganggur di hari paling tipis, jadi boleh dipindah ke tabungan. */
+  spare: number
+  /** Hari terakhir yang masih tertutup kalau tidak ada pemasukan baru; null bila lebih dari 90 hari. */
+  lastDay: Day | null
+  /** Sisa uang tiap akhir hari selama 30 hari. */
+  asLean: number[]
+  asEmpty: number[]
+}
+
+/** Pemasukan bulan sepi dianggap datang sedikit demi sedikit mulai besok; gaji dan tagihan pada tanggalnya. */
+export function planCash(c: CashInput): CashPlan {
+  const plan: CashPlan = { safe: Infinity, short: 0, shortDay: c.today, spare: Infinity, lastDay: null, asLean: [], asEmpty: [] }
+  let fixed = c.cash, empty = false
+  for (let i = 0; i < RUNWAY; i++) {
+    const day = addDays(c.today, i), n = i + 1
+    // Gaji hari ini sudah ada di uang yang ada.
+    if (i > 0) fixed += sum(c.salaries, (x) => (dayOf(monthOf(day), x.day) === day ? x.amount : 0))
+    fixed -= sum(c.dues, (d) => (d.day === day ? d.amount : 0))
+    if (!empty && fixed - c.daily * n < 0) { empty = true; plan.lastDay = addDays(c.today, i - 1) }
+    if (i >= HORIZON) continue
+    const have = fixed + (c.lean * i) / HORIZON
+    plan.safe = Math.min(plan.safe, have / n)
+    plan.spare = Math.min(plan.spare, have - c.daily * n)
+    if (-have > plan.short) { plan.short = -have; plan.shortDay = day }
+    plan.asLean.push(have - c.daily * n)
+    plan.asEmpty.push(fixed - c.daily * n)
+  }
+  plan.spare = Math.max(0, plan.spare)
+  return plan
+}

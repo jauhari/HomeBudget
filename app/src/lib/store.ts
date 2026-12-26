@@ -1,8 +1,8 @@
 import { computed, ref, shallowRef } from 'vue'
-import { ASSUMPTIONS, baseMonths, buildLedger, buildPlan, FLEXIBLE, findLeaks, kindTotal, limitTotal, matchRule, monthReport, payOff, suggestLimits } from './calc'
+import { ASSUMPTIONS, baseMonths, buildLedger, buildPlan, FLEXIBLE, findLeaks, kindTotal, limitTotal, matchRule, monthReport, payOff, planCash, RUNWAY, suggestLimits, upcoming } from './calc'
 import { addMonths, dateNumber, monthLength, monthOf, today } from './dates'
 import * as db from './db'
-import type { Bill, Book, Category, Day, Entry, Month, Rule } from './types'
+import type { Bill, Book, Category, Day, Entry, Income, IncomeMode, Month, Rule } from './types'
 
 export const uid = (): string => crypto.randomUUID()
 
@@ -161,19 +161,96 @@ export const balance = computed<number | null>(() => {
   }, b.amount)
 })
 
-/** Jatah belanja hari ini: sisa batas yang lentur dibagi rata ke sisa hari. */
-export const allowance = computed(() => {
-  const m = thisMonth.value, cats = need.value.categories
-  const limit = limitTotal(cats, FLEXIBLE)
-  const kinds = new Map(cats.map((c) => [c.name, c.kind]))
-  const spentToday = (byDay.value.get(now.value) ?? []).reduce((s, e) => {
+// ---------------------------------------------------------------- Cara uang masuk
+export const mode = computed<IncomeMode>(() => need.value.settings.incomeMode ?? 'tetap')
+/** Gaji yang tanggal dan jumlahnya bisa dipegang. */
+export const salaries = computed<Income[]>(() => (mode.value === 'tidak-tentu' ? [] : need.value.incomes))
+const planned = computed(() => limitTotal(need.value.categories, ['Pemasukan']))
+/** Patokan: pemasukan tidak tentu di bulan sepi. Disimpan sebagai rencana pemasukan di luar gaji. */
+export const lean = computed(() => (mode.value === 'tetap' ? 0 : Math.max(0, planned.value - salaries.value.reduce((s, x) => s + x.amount, 0))))
+export const USAHA = 'Hasil Usaha'
+export const businessCategory = (list: readonly Category[]): Category | undefined => list.find((c) => c.name === USAHA && c.kind === 'Pemasukan') ?? list.find((c) => c.kind === 'Pemasukan')
+
+/** Batas kategori supaya rencana pemasukan = gaji + patokan. */
+function withLean(b: Book, amount: number): Category[] {
+  const pay = b.settings.incomeMode === 'tidak-tentu' ? 0 : b.incomes.reduce((s, x) => s + x.amount, 0)
+  const salary = b.categories.find((c) => c.kind === 'Pemasukan' && c.name !== USAHA), own = businessCategory(b.categories)
+  return b.categories.map((c) => (c.kind !== 'Pemasukan' ? c : { ...c, limit: (c === own ? amount : 0) + (c === salary ? pay : 0) }))
+}
+export const setLean = (amount: number): void => saveBook({ categories: withLean(need.value, amount) })
+
+export function setIncomeMode(to: IncomeMode): void {
+  if (to === mode.value) return
+  const b = need.value, before = { categories: b.categories, settings: b.settings }
+  const months = b.settings.assumptions.emergencyMonths, next = to === 'tetap' && months === 6 ? 3 : to !== 'tetap' && months === 3 ? 6 : months
+  const settings = { ...b.settings, incomeMode: to, assumptions: { ...b.settings.assumptions, emergencyMonths: next } }
+  let categories = b.categories
+  if (to !== 'tetap') {
+    if (!categories.some((c) => c.name === USAHA)) categories = [{ name: USAHA, kind: 'Pemasukan', limit: 0 }, ...categories]
+    // Dari gaji tetap belum ada patokan: rencana lama dipakai sampai diisi sendiri.
+    const guess = mode.value !== 'tetap' ? lean.value : to === 'tidak-tentu' ? planned.value : 0
+    categories = withLean({ ...b, categories, settings }, guess)
+  }
+  saveBook({ categories, settings })
+  say(next === months ? 'Cara uang masuk diganti.' : `Cara uang masuk diganti. Dana darurat sekarang ${next} bulan.`, () => saveBook(before))
+}
+
+export function saveIncome(x: Income): void {
+  const l = lean.value
+  upsert('incomes', x)
+  if (mode.value !== 'tetap') { setLean(l); return }
+  // Rencana pemasukan mengikuti daftar gaji selama belum lebih besar.
+  const total = need.value.incomes.reduce((s, i) => s + i.amount, 0), first = need.value.categories.find((c) => c.kind === 'Pemasukan')
+  if (first && first.limit < total) saveBook({ categories: need.value.categories.map((c) => (c === first ? { ...c, limit: total } : c)) })
+}
+export function dropIncome(x: Income): void {
+  const { incomes, categories } = need.value, l = lean.value
+  saveBook({ incomes: incomes.filter((i) => i.id !== x.id) })
+  if (mode.value !== 'tetap') setLean(l)
+  say(`${x.name} dihapus. Catatan pemasukannya tetap ada.`, () => saveBook({ incomes, categories }))
+}
+
+/** Pemasukan tidak tentu per bulan penuh, terbaru dulu; bulan pertama yang tercatat separuh tidak ikut. */
+export const incomeHistory = computed(() => {
+  let first: Day = '9999'
+  for (const e of entries.value) if (e.date < first) first = e.date
+  const pay = salaries.value.reduce((s, x) => s + x.amount, 0)
+  return [...ledger.value.keys()].filter((m) => m < thisMonth.value && (m > monthOf(first) || dateNumber(first) <= 7)).sort().reverse().slice(0, 6)
+    .map((m) => ({ month: m, amount: Math.max(0, kindTotal(ledger.value, m, need.value.categories, ['Pemasukan']) - pay) }))
+})
+export const incomeNow = computed(() => kindTotal(ledger.value, thisMonth.value, need.value.categories, ['Pemasukan']))
+
+const flexible = computed(() => {
+  const cats = need.value.categories, kinds = new Map(cats.map((c) => [c.name, c.kind]))
+  const today = (byDay.value.get(now.value) ?? []).reduce((s, e) => {
     const k = kinds.get(e.category)
     return (!k && e.type === 'expense') || (k && FLEXIBLE.includes(k)) ? s + (e.type === 'expense' ? e.amount : -e.amount) : s
   }, 0)
+  return { limit: limitTotal(cats, FLEXIBLE), today }
+})
+export const dues = computed(() => upcoming(need.value.bills, now.value, RUNWAY, (b, m) => !!billPaid(b, m)))
+/** Arus uang untuk penghasilan tidak tentu; null bila gajian tetap atau uang yang ada belum diisi. */
+export const cash = computed(() => {
+  if (mode.value === 'tetap' || balance.value === null) return null
+  const f = flexible.value
+  return planCash({ today: now.value, cash: balance.value + f.today, lean: lean.value, daily: f.limit / 30, salaries: salaries.value, dues: dues.value })
+})
+/** Lebihan di atas patokan yang boleh dipindah tanpa mengganggu tagihan dan belanja 30 hari. */
+export const extra = computed(() => {
+  if (!cash.value) return 0
+  const saved = kindTotal(ledger.value, thisMonth.value, need.value.categories, ['Tabungan'])
+  return Math.max(0, Math.floor(Math.min(incomeNow.value - planned.value - Math.max(0, saved - plan.value.savings), cash.value.spare) / 10_000) * 10_000)
+})
+
+/** Jatah belanja hari ini: sisa batas yang lentur dibagi rata ke sisa hari, dan tidak melebihi uang yang ada. */
+export const allowance = computed(() => {
+  const m = thisMonth.value, cats = need.value.categories
+  const { limit, today: spentToday } = flexible.value
   const spent = kindTotal(ledger.value, m, cats, FLEXIBLE) + (ledger.value.get(m)?.uncategorised ?? 0)
   const daysLeft = monthLength(m) - dateNumber(now.value) + 1
   const left = limit - spent
-  return { limit, left, daysLeft, today: Math.floor(((left + spentToday) / daysLeft - spentToday) / 1000) * 1000 }
+  const perDay = Math.min((left + spentToday) / daysLeft, cash.value ? Math.max(0, cash.value.safe) : Infinity)
+  return { limit, left, daysLeft, today: Math.floor((perDay - spentToday) / 1000) * 1000 }
 })
 
 // ---------------------------------------------------------------- Tindakan
@@ -247,7 +324,8 @@ export const base = computed(() => baseMonths(ledger.value, thisMonth.value))
 export const suggestions = computed(() => suggestLimits(ledger.value, base.value, need.value.categories, need.value.settings.assumptions))
 export function applySuggestions(): void {
   const before = need.value.categories
-  saveBook({ categories: before.map((c) => (suggestions.value.has(c.name) ? { ...c, limit: suggestions.value.get(c.name)! } : c)) })
+  // Patokan bulan sepi sengaja rendah, jadi tidak ditimpa rata-rata.
+  saveBook({ categories: before.map((c) => (!(mode.value !== 'tetap' && c.kind === 'Pemasukan') && suggestions.value.has(c.name) ? { ...c, limit: suggestions.value.get(c.name)! } : c)) })
   say(`Batas dihitung ulang dari ${base.value.length} bulan terakhir.`, () => saveBook({ categories: before }))
 }
 

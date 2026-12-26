@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { addDays, dayShort, monthOf } from '../lib/dates'
-import { digits as fmt } from '../lib/money'
-import { classify, debts, entries, goals, learn, linkBills, need, now, putEntries, removeEntries, say, uid } from '../lib/store'
+import { digits as fmt, rupiah } from '../lib/money'
+import { allowance, businessCategory, cash, classify, debts, entries, goals, learn, linkBills, mode, need, now, putEntries, removeEntries, say, uid } from '../lib/store'
 import type { Day, Entry } from '../lib/types'
 import Choice from '../ui/Choice.vue'
 import MiniMonth from '../ui/MiniMonth.vue'
@@ -30,7 +30,9 @@ const sheet = ref<InstanceType<typeof Sheet>>()
 const shown = ref<HTMLElement>()
 
 const guess = computed(() => classify(text.value))
-watch(guess, (g) => { if (!touched.value) category.value = g.category })
+/** Uang usaha masuk berkali-kali sebulan, jadi kategorinya langsung terisi. */
+const usual = () => (type.value === 'income' && mode.value !== 'tetap' ? (businessCategory(need.value.categories)?.name ?? '') : '')
+watch(guess, (g) => { if (!touched.value) category.value = g.category || usual() })
 const asks = computed(() => picked.value && text.value.trim().length >= 4 && !!category.value && category.value !== guess.value.category)
 
 const kindOf = (name: string) => need.value.categories.find((c) => c.name === name)?.kind
@@ -46,7 +48,7 @@ const choices = computed(() => {
   if (top > 5) list.unshift(...list.splice(top, 1))
   return list.map((c) => ({ value: c.name, text: c.name }))
 })
-watch(type, () => { if (kindOf(category.value) === 'Pemasukan' && type.value === 'expense') { category.value = ''; touched.value = false } })
+watch(type, () => { if (kindOf(category.value) === 'Pemasukan' && type.value === 'expense') { category.value = ''; touched.value = false } else if (!category.value) category.value = usual() })
 
 function press(k: string): void {
   error.value = ''
@@ -81,7 +83,7 @@ function save(): void {
   putEntries(old ? [e] : linkBills([e]))
   navigator.vibrate?.(8)
   flash(e.date)
-  say(old ? 'Perubahan tersimpan.' : `Tersimpan di ${dayShort(e.date)}.`, () => (old ? putEntries([old]) : removeEntries([e.id])))
+  say(old ? 'Perubahan tersimpan.' : e.type === 'income' && cash.value && !cash.value.short && allowance.value.today > 0 ? `Tersimpan. Jatah hari ini jadi ${rupiah(allowance.value.today)}.` : `Tersimpan di ${dayShort(e.date)}.`, () => (old ? putEntries([old]) : removeEntries([e.id])))
   sheet.value!.close()
 }
 function remove(): void {

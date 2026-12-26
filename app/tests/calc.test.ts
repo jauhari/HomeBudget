@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import answers from './answers.json'
-import { ASSUMPTIONS as A, adviseBill, balanceNeeded, buildLedger, buildPlan, findLeaks, forecast, limitTotal, mainPayday, matchRule, monthReport, payOff, suggestLimits, transferDay } from '../src/lib/calc'
+import { ASSUMPTIONS as A, adviseBill, balanceNeeded, buildLedger, buildPlan, findLeaks, forecast, kindTotal, limitTotal, mainPayday, matchRule, monthReport, payOff, planCash, suggestLimits, transferDay, upcoming } from '../src/lib/calc'
 import { pasaran } from '../src/lib/dates'
-import { sampleData } from '../src/lib/sample'
+import { businessSample, onPace, sampleData } from '../src/lib/sample'
 
 let n = 0
 const { book, entries } = sampleData('2026-11-30', () => `id-${n++}`)
@@ -90,5 +90,54 @@ describe('kasus tepi', () => {
   it('hari pasaran', () => {
     // Proklamasi: Jumat Legi. Kelahiran Soekarno: Kamis Pon.
     expect([pasaran('1945-08-17'), pasaran('1901-06-06')]).toEqual(['Legi', 'Pon'])
+  })
+})
+
+describe('penghasilan tidak tentu', () => {
+  const none = { today: '2026-12-22', cash: 3_000_000, lean: 0, daily: 100_000, salaries: [], dues: [] }
+  const bill = (day: number, amount: number) => ({ id: `b${day}`, name: 'x', category: 'Sewa Rumah', amount, day, canAutopay: false, autopay: false })
+  it('tanpa pemasukan dan tagihan: uang dibagi rata 30 hari', () => {
+    const p = planCash(none)
+    expect([p.safe, p.short, p.spare, p.lastDay]).toEqual([100_000, 0, 0, '2027-01-20'])
+  })
+  it('tagihan dekat menahan jatah walau pemasukan bulan sepi menyusul', () => {
+    // 1 Januari adalah hari ke-11: 3 jt + 10 hari x 100 rb - 2,9 jt = 1,1 jt untuk 11 hari.
+    const p = planCash({ ...none, lean: 3_000_000, dues: [{ day: '2027-01-01', amount: 2_900_000 }] })
+    expect(p.safe).toBeCloseTo(100_000, 6)
+    expect(p.short).toBe(0)
+  })
+  it('tagihan yang tidak tertutup dilaporkan jumlah dan tanggalnya', () => {
+    const p = planCash({ ...none, cash: 500_000, dues: [{ day: '2027-01-01', amount: 2_000_000 }] })
+    expect([p.short, p.shortDay, p.spare]).toEqual([1_500_000, '2027-01-01', 0])
+    expect(p.safe).toBeLessThan(0)
+  })
+  it('uang yang habis hari ini juga berarti hari terakhir kemarin; banyak uang berarti tanpa batas', () => {
+    expect(planCash({ ...none, cash: 50_000 }).lastDay).toBe('2026-12-21')
+    expect(planCash({ ...none, cash: 90 * 100_000 }).lastDay).toBeNull()
+  })
+  it('gaji pada campuran masuk di tanggalnya, dan gaji hari ini tidak dihitung dua kali', () => {
+    const gaji = { id: 'g', name: 'Gaji', amount: 3_000_000, day: 25 }
+    expect(planCash({ ...none, cash: 400_000, salaries: [gaji] }).lastDay).toBe('2027-02-23')
+    expect(planCash({ ...none, today: '2026-12-25', cash: 0, salaries: [gaji] }).lastDay).toBe('2026-12-24')
+  })
+  it('daftar tagihan: terlambat jatuh hari ini, tanggal 31 mengikuti akhir bulan, yang lunas dilewati', () => {
+    const list = [bill(5, 100), bill(31, 200), bill(28, 300)]
+    const paid = (b: { day: number }, m: string) => b.day === 28 && m === '2027-01'
+    expect(upcoming(list, '2027-01-20', 45, paid)).toEqual([
+      { day: '2027-01-20', amount: 100 }, { day: '2027-01-31', amount: 200 },
+      { day: '2027-02-05', amount: 100 }, { day: '2027-02-28', amount: 200 }, { day: '2027-02-28', amount: 300 },
+      { day: '2027-03-05', amount: 100 },
+    ])
+  })
+})
+
+describe('data contoh', () => {
+  it('sisa jatah bulan ini positif di tanggal mana pun dibuka, untuk karyawan dan wiraswasta', () => {
+    for (const make of [sampleData, businessSample]) for (let d = 1; d <= 31; d++) {
+      const now = `2026-12-${String(d).padStart(2, '0')}`, s = make(now)
+      const flex = ['Kebutuhan', 'Keinginan', 'Tak Terduga'] as const
+      const l = buildLedger(onPace(s.book, s.entries, now), s.book.categories)
+      expect(kindTotal(l, '2026-12', s.book.categories, flex), now).toBeLessThan(limitTotal(s.book.categories, flex))
+    }
   })
 })
