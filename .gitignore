@@ -6,3 +6,5 @@ __pycache__/
 pribadi/
 *.csv
 *pribadi*.xlsx
+node_modules/
+app/dist/

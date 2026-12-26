@@ -1,0 +1,456 @@
+{
+ "kartu": {
+  "pemasukan": 15000000,
+  "batas": 10090000,
+  "utang": 2250000,
+  "tabungan": 2256000,
+  "sisa": 404000,
+  "target": 1500000
+ },
+ "batas": {
+  "Gaji": 15000000,
+  "Pemasukan Lain": 0,
+  "Sewa Rumah": 2200000,
+  "Listrik & Air": 570000,
+  "Internet & Pulsa": 550000,
+  "Sekolah Anak": 600000,
+  "Asuransi & BPJS": 650000,
+  "Belanja Dapur": 2250000,
+  "Transportasi": 730000,
+  "Kesehatan": 120000,
+  "Keperluan Rumah": 240000,
+  "Sosial & Sedekah": 190000,
+  "Makan di Luar": 630000,
+  "Kopi & Jajan": 280000,
+  "Belanja Online": 410000,
+  "Langganan Digital": 220000,
+  "Hiburan": 120000,
+  "Biaya Bank & Admin": 30000,
+  "Tak Terduga": 300000,
+  "Cicilan Utang": 2250000,
+  "Tabungan": 2256000,
+  "Transfer Antar Rekening": 0
+ },
+ "rata": {
+  "Gaji": 15000000,
+  "Pemasukan Lain": 0,
+  "Sewa Rumah": 2200000,
+  "Listrik & Air": 565000,
+  "Internet & Pulsa": 545000,
+  "Sekolah Anak": 600000,
+  "Asuransi & BPJS": 650000,
+  "Belanja Dapur": 2362166.66666667,
+  "Transportasi": 763666.666666667,
+  "Kesehatan": 123000,
+  "Keperluan Rumah": 245000,
+  "Sosial & Sedekah": 200000,
+  "Makan di Luar": 775166.666666667,
+  "Kopi & Jajan": 341833.333333333,
+  "Belanja Online": 512500,
+  "Langganan Digital": 272990,
+  "Hiburan": 150000,
+  "Biaya Bank & Admin": 34500,
+  "Tak Terduga": 116666.666666667,
+  "Cicilan Utang": 1850000,
+  "Tabungan": 666666.666666667,
+  "Transfer Antar Rekening": 0
+ },
+ "bocor": [
+  [
+   "Kopi Kenangan",
+   "Kecil tapi sering",
+   286500,
+   282500,
+   294500,
+   0,
+   3454000,
+   "Batasi",
+   1727000
+  ],
+  [
+   "GoFood",
+   "Naik",
+   414500,
+   460500,
+   629000,
+   0.437714285714286,
+   2298000,
+   "Batasi",
+   1149000
+  ],
+  [
+   "Netflix",
+   "Langganan",
+   120000,
+   120000,
+   120000,
+   0,
+   1440000,
+   "Potong hari ini",
+   1440000
+  ],
+  [
+   "YouTube Premium",
+   "Langganan",
+   59000,
+   59000,
+   59000,
+   0,
+   708000,
+   "Potong hari ini",
+   708000
+  ],
+  [
+   "Spotify",
+   "Langganan",
+   54990,
+   54990,
+   54990,
+   0,
+   659880,
+   "Potong hari ini",
+   659880
+  ],
+  [
+   "Restoran",
+   "Naik",
+   268000,
+   244500,
+   295500,
+   0.153170731707317,
+   471000,
+   "Batasi",
+   235500
+  ],
+  [
+   "Vidio",
+   "Langganan",
+   39000,
+   39000,
+   39000,
+   0,
+   468000,
+   "Potong hari ini",
+   468000
+  ],
+  [
+   "Biaya transfer",
+   "Biaya",
+   19500,
+   19500,
+   19500,
+   0,
+   234000,
+   "Potong hari ini",
+   234000
+  ],
+  [
+   "Biaya admin bank",
+   "Biaya",
+   15000,
+   15000,
+   15000,
+   0,
+   180000,
+   "Potong hari ini",
+   180000
+  ]
+ ],
+ "nego": [
+  [
+   "IndiHome",
+   415000
+  ],
+  [
+   "Telkomsel",
+   150000
+  ]
+ ],
+ "tagihan": {
+  "gajian": 25,
+  "transfer": 26,
+  "butuh": 11070000,
+  "saldo": [
+   9621935.48387097,
+   9443870.96774194,
+   9265806.45161291,
+   9087741.93548387,
+   8759677.41935484,
+   8581612.90322581,
+   7553548.38709678,
+   7375483.87096774,
+   7197419.35483871,
+   6119354.83870968,
+   5941290.32258065,
+   5413225.80645161,
+   5235161.29032258,
+   5057096.77419355,
+   4464032.25806452,
+   4285967.74193548,
+   4107903.22580645,
+   3229838.70967742,
+   3051774.19354839,
+   2293709.67741935,
+   2115645.16129032,
+   1937580.64516129,
+   1759516.12903226,
+   1581451.61290322,
+   10403387.0967742,
+   7569322.58064516,
+   7091258.06451613,
+   12913193.5483871,
+   12735129.0322581,
+   12557064.516129,
+   12379000
+  ],
+  "saran": [
+   "Sudah baik",
+   "Minta geser ke tanggal 27. Aktifkan autopay.",
+   "Minta geser ke tanggal 27. Aktifkan autopay.",
+   "Minta geser ke tanggal 27. ",
+   "Sudah baik",
+   "Minta geser ke tanggal 27. ",
+   "Minta geser ke tanggal 27. ",
+   "Minta geser ke tanggal 27. ",
+   "Minta geser ke tanggal 27. Aktifkan autopay.",
+   "Sudah baik",
+   "Sudah baik"
+  ]
+ },
+ "tujuan": [
+  [
+   "Dana darurat",
+   29900000,
+   1,
+   24,
+   913000,
+   913000,
+   "2028-11-01",
+   "Tepat waktu"
+  ],
+  [
+   "Mudik Lebaran",
+   3000000,
+   2,
+   3,
+   700000,
+   700000,
+   "2027-02-01",
+   "Tepat waktu"
+  ],
+  [
+   "Laptop sekolah",
+   5000000,
+   3,
+   7,
+   643000,
+   643000,
+   "2027-06-01",
+   "Tepat waktu"
+  ]
+ ],
+ "utang": [
+  [
+   "Snowball",
+   3064614,
+   13,
+   "2027-12-01"
+  ],
+  [
+   "Avalanche",
+   3031498,
+   13,
+   "2027-12-01"
+  ],
+  [
+   "Minimum saja (tanpa ekstra, tanpa digulirkan)",
+   4569228,
+   25,
+   "2028-12-01"
+  ]
+ ],
+ "urutan": "Paylater > Kartu kredit > Cicilan motor",
+ "lunas": [
+  [
+   "Kartu kredit",
+   "2027-12-01",
+   "2027-12-01",
+   "2028-12-01"
+  ],
+  [
+   "Cicilan motor",
+   "2027-07-01",
+   "2027-11-01",
+   "2027-11-01"
+  ],
+  [
+   "Paylater",
+   "2027-03-01",
+   "2027-03-01",
+   "2027-09-01"
+  ]
+ ],
+ "sisaUtang": [
+  23590000,
+  21745313,
+  19865238,
+  17949060,
+  15997981,
+  14014655,
+  11998547,
+  9949112,
+  7865795,
+  5748034,
+  3595255,
+  1406878,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "cek": [
+  [
+   "Sewa Rumah",
+   2200000,
+   2200000,
+   "Aman",
+   2200000
+  ],
+  [
+   "Listrik & Air",
+   570000,
+   575000,
+   "Sedikit lewat",
+   580000
+  ],
+  [
+   "Internet & Pulsa",
+   550000,
+   565000,
+   "Sedikit lewat",
+   570000
+  ],
+  [
+   "Sekolah Anak",
+   600000,
+   600000,
+   "Aman",
+   600000
+  ],
+  [
+   "Asuransi & BPJS",
+   650000,
+   650000,
+   "Aman",
+   650000
+  ],
+  [
+   "Belanja Dapur",
+   2250000,
+   2302000,
+   "Sedikit lewat",
+   2280000
+  ],
+  [
+   "Transportasi",
+   730000,
+   730500,
+   "Sedikit lewat",
+   740000
+  ],
+  [
+   "Kesehatan",
+   120000,
+   78500,
+   "Aman",
+   100000
+  ],
+  [
+   "Keperluan Rumah",
+   240000,
+   245000,
+   "Sedikit lewat",
+   250000
+  ],
+  [
+   "Sosial & Sedekah",
+   190000,
+   200000,
+   "Jebol",
+   200000
+  ],
+  [
+   "Makan di Luar",
+   630000,
+   1012500,
+   "Jebol",
+   630000
+  ],
+  [
+   "Kopi & Jajan",
+   280000,
+   347000,
+   "Jebol",
+   280000
+  ],
+  [
+   "Belanja Online",
+   410000,
+   495500,
+   "Jebol",
+   410000
+  ],
+  [
+   "Langganan Digital",
+   220000,
+   272990,
+   "Jebol",
+   220000
+  ],
+  [
+   "Hiburan",
+   120000,
+   150000,
+   "Jebol",
+   120000
+  ],
+  [
+   "Biaya Bank & Admin",
+   30000,
+   34500,
+   "Jebol",
+   30000
+  ],
+  [
+   "Tak Terduga",
+   300000,
+   475000,
+   "Jebol",
+   300000
+  ],
+  [
+   "Cicilan Utang",
+   2250000,
+   2250000,
+   "Tercapai",
+   2250000
+  ],
+  [
+   "Tabungan",
+   2256000,
+   1000000,
+   "Kurang",
+   2256000
+  ]
+ ],
+ "skor": 64,
+ "sisaKas": 816510
+}

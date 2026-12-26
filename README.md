@@ -6,6 +6,7 @@ Anggaran rumah tangga dalam satu file berumus untuk Excel atau Google Sheets, ba
 |---|---|
 | `anggaran-rumah-kosong.xlsx` | Untuk Anda isi |
 | `anggaran-rumah-contoh.xlsx` | Data keluarga fiktif, untuk melihat cara kerjanya |
+| [`app/`](app/README.md) | Aplikasi ponsel (PWA) dengan rumus yang sama; data hanya di perangkat Anda |
 | `docs/prompts.md` | 7 prompt Claude yang menjadi dasar workbook ini |
 
 > **Repo ini publik.** Jangan commit file yang sudah berisi data asli. Simpan di folder `pribadi/` (sudah diabaikan git) atau di luar repo.
