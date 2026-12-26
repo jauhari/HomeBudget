@@ -13,7 +13,7 @@ import { month } from '../lib/store'
 
 <style scoped>
 .nav { display: grid; grid-template-columns: 1fr 44px 44px; align-items: center; }
-h1 { font-size: 34px; }
+h1 { font-size: 36px; }
 button { height: 44px; display: grid; place-items: center; border-radius: 8px; }
 svg { width: 24px; fill: none; stroke: var(--pen); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 </style>

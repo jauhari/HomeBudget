@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { SPENDING } from '../lib/calc'
 import { dateNumber, monthLength, monthName, addMonths } from '../lib/dates'
 import { brief, percent, rupiah } from '../lib/money'
-import { applySuggestions, base, leakMonth, leaks, ledger, month, need, now, plan, report, thisMonth } from '../lib/store'
+import { applySuggestions, base, leakMonth, leaks, ledger, mode, month, need, now, plan, report, thisMonth } from '../lib/store'
 import type { Kind } from '../lib/types'
 import MonthNav from '../ui/MonthNav.vue'
 import { show } from '../ui/state'
@@ -25,7 +25,7 @@ const category = (name: string) => need.value.categories.find((c) => c.name === 
 
 <template>
   <div class="page">
-    <section class="wall">
+    <section class="board">
       <MonthNav />
       <p v-if="plan.spending" class="lead">Terpakai {{ rupiah(report.spending) }} dari batas {{ rupiah(plan.spending) }}.</p>
       <p v-else class="lead">Ketuk kategori untuk mengisi batasnya. Mulai dari yang paling besar.</p>
@@ -57,14 +57,15 @@ const category = (name: string) => need.value.categories.find((c) => c.name === 
         <section class="paper">
           <h2>Pembagian uang per bulan</h2>
           <dl class="ledger">
-            <div><dt>Pemasukan</dt><dd>{{ rupiah(plan.income) }}</dd></div>
+            <div><dt>{{ mode === 'tetap' ? 'Pemasukan' : 'Pemasukan bulan sepi' }}</dt><dd>{{ rupiah(plan.income) }}</dd></div>
             <div><dt>Batas belanja</dt><dd>{{ rupiah(-plan.spending) }}</dd></div>
             <div><dt>Bayar utang</dt><dd>{{ rupiah(-plan.debt) }}</dd></div>
             <div><dt>Tabungan</dt><dd>{{ rupiah(-plan.savings) }}</dd></div>
             <div class="total"><dt>{{ plan.rest < 0 ? 'Kurang' : 'Uang bebas' }}</dt><dd :class="{ over: plan.rest < 0 }">{{ rupiah(plan.rest) }}</dd></div>
           </dl>
-          <p v-if="plan.rest < 0" class="small">Pembagian ini melebihi pemasukan. Turunkan batas Keinginan dulu.</p>
-          <button type="button" class="link" @click="show({ name: 'category', category: need.categories.find((c) => c.kind === 'Pemasukan') })">Ubah pemasukan</button>
+          <p v-if="plan.rest < 0" class="small">{{ mode === 'tetap' ? 'Pembagian ini melebihi pemasukan. Turunkan batas Keinginan dulu.' : `Di bulan sepi, belanja ini kurang ${rupiah(-plan.rest)}. Turunkan batas Keinginan, atau sisihkan sebesar itu waktu ramai.` }}</p>
+          <button v-if="mode !== 'tetap'" type="button" class="link" @click="show({ name: 'lean' })">Ubah patokan bulan sepi</button>
+          <button v-else type="button" class="link" @click="show({ name: 'category', category: need.categories.find((c) => c.kind === 'Pemasukan') })">Ubah pemasukan</button>
         </section>
 
         <section class="paper">
@@ -102,11 +103,11 @@ const category = (name: string) => need.value.categories.find((c) => c.name === 
 <style scoped>
 .lead { font-size: 17px; }
 .group + .group { margin-top: 22px; }
-.group .head { border-bottom: 2px solid var(--ink); padding-bottom: 6px; }
+.group .head { border-bottom: 1px solid var(--ink); padding-bottom: 6px; }
 .bar { overflow: visible; }
-.bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--pen); box-shadow: 0 0 0 1.5px var(--paper); }
+.bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); }
 .note { margin-top: 12px; }
-.key { display: inline-block; width: 2px; height: 12px; background: var(--pen); margin-right: 6px; vertical-align: -1px; }
+.key { display: inline-block; width: 2px; height: 12px; background: var(--ink); margin-right: 6px; vertical-align: -1px; }
 .actions { display: grid; justify-items: start; margin-top: 8px; }
 .side { display: grid; gap: 14px; }
 .ledger { margin: 10px 0 6px; }

@@ -22,6 +22,7 @@ export type Panel =
   | { name: 'item'; of: Item }
   | { name: 'script' }
   | { name: 'balance' }
+  | { name: 'lean' }
 /** Lembar yang terbuka; yang terakhir paling atas. */
 export const panels = shallowRef<Panel[]>([])
 export const show = (p: Panel): void => { panels.value = [...panels.value, p] }
@@ -30,7 +31,7 @@ export const show = (p: Panel): void => { panels.value = [...panels.value, p] }
 export const layers = shallowRef<HTMLElement[]>([])
 
 export const selected = ref<Day>(now.value)
-/** Tanggal yang baru dicatat, untuk sapuan stabilo. */
+/** Tanggal yang baru dicatat, untuk sapuan warna. */
 export const flashed = ref<Day | null>(null)
 export function flash(d: Day): void {
   flashed.value = null

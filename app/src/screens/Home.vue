@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { addDays, addMonths, dayOf, dayShort, dayTitle, monthName, monthOf } from '../lib/dates'
 import { rupiah } from '../lib/money'
-import { allowance, billPaid, byDay, month, need, now, payBill, thisMonth, unpayBill } from '../lib/store'
+import { allowance, balance, billPaid, cash, byDay, mode, month, need, now, payBill, thisMonth, unpayBill } from '../lib/store'
 import type { Bill } from '../lib/types'
 import Leaf from '../ui/Leaf.vue'
 import MonthNav from '../ui/MonthNav.vue'
@@ -41,17 +41,25 @@ const soon = computed(() => {
 
 <template>
   <div class="page">
-    <section class="wall answer">
+    <section class="board answer">
       <template v-if="allowance.limit > 0">
-        <h1 v-if="today >= 0" class="big">Hari ini masih aman belanja {{ rupiah(today) }}</h1>
-        <h1 v-else class="big">Belanja hari ini lewat {{ rupiah(-today) }} dari jatahnya</h1>
-        <p class="soft">
+        <h1 v-if="cash?.short">Tagihan {{ dayShort(cash.shortDay) }} belum tertutup, kurang <b class="big">{{ rupiah(cash.short) }}</b></h1>
+        <h1 v-else-if="allowance.left < 0">Jatah {{ monthName(thisMonth) }} sudah habis, lewat <b class="big">{{ rupiah(-allowance.left) }}</b></h1>
+        <h1 v-else-if="!allowance.today">Jatah belanja hari ini habis <b class="big">{{ rupiah(0) }}</b></h1>
+        <h1 v-else-if="today >= 0">Hari ini masih aman belanja <b class="big">{{ rupiah(today) }}</b></h1>
+        <h1 v-else>Belanja hari ini lewat dari jatahnya <b class="big">{{ rupiah(-today) }}</b></h1>
+        <p v-if="cash" class="soft">
+          <template v-if="cash.short">Pemasukan bulan sepi sudah ikut dihitung. Tahan belanja dulu, atau tunda tagihan yang bisa ditunda.</template>
+          <template v-else>Uang yang ada {{ rupiah(balance ?? 0) }}. {{ mode === 'campuran' ? 'Kalau hanya ada gaji' : 'Kalau tidak ada yang masuk' }}, {{ !cash.lastDay ? 'tetap cukup lebih dari 3 bulan' : cash.lastDay < now ? 'hari ini sudah kurang' : `cukup sampai ${dayShort(cash.lastDay)}` }}.</template>
+        </p>
+        <button v-else-if="mode !== 'tetap'" type="button" class="btn" @click="show({ name: 'balance' })">Isi uang yang ada sekarang</button>
+        <p v-else class="soft">
           <template v-if="allowance.left >= 0">Sisa jatah {{ monthName(thisMonth) }} {{ rupiah(allowance.left) }} untuk {{ allowance.daysLeft }} hari.</template>
-          <template v-else>Jatah {{ monthName(thisMonth) }} sudah lewat {{ rupiah(-allowance.left) }}. Tunda belanja yang bisa menunggu.</template>
+          <template v-else>Tunda belanja yang bisa menunggu sampai {{ monthName(addMonths(thisMonth, 1)) }}.</template>
         </p>
       </template>
       <template v-else>
-        <h1 class="big">Isi batas belanja dulu, nanti jatah harian muncul di sini</h1>
+        <h1><b class="big ask">Isi batas belanja dulu, nanti jatah harian muncul di sini</b></h1>
         <button type="button" class="btn" @click="go('anggaran')">Isi batas belanja</button>
       </template>
     </section>
@@ -107,7 +115,9 @@ const soon = computed(() => {
 
 <style scoped>
 .answer { display: grid; gap: 6px; justify-items: start; }
-.answer h1 { font-size: clamp(30px, 8.6vw, 44px); max-width: 15em; text-wrap: balance; }
+.answer h1 { font-size: 18px; font-weight: 500; line-height: 1.35; }
+.answer b { display: block; font-size: clamp(52px, 17vw, 76px); line-height: 1; margin-top: 2px; }
+.answer .ask { font-size: 34px; }
 .answer .btn { margin-top: 8px; }
 .calendar { background: var(--paper); overflow: clip; }
 .title { padding: 14px 8px 10px 20px; }
@@ -121,7 +131,7 @@ const soon = computed(() => {
 .back .flip-enter-active { z-index: 1; transition: transform 380ms cubic-bezier(0.45, 0.05, 0.3, 1); }
 .back .flip-enter-from { transform: rotateX(88deg); }
 .day { min-height: 200px; }
-.day h3 { margin-top: 18px; padding-top: 14px; border-top: 2px solid var(--ink); }
+.day h3 { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ink); }
 .empty { padding: 12px 0; }
 .bill { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; }
 .bill .btn { min-height: 40px; padding: 0 14px; }

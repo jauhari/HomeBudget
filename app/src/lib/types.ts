@@ -82,7 +82,12 @@ export interface Goal {
 
 export type DebtMethod = 'avalanche' | 'snowball'
 
+/** Cara uang masuk ke rumah. */
+export type IncomeMode = 'tetap' | 'tidak-tentu' | 'campuran'
+
 export interface Settings {
+  /** Kosong pada data lama; artinya 'tetap'. */
+  incomeMode?: IncomeMode
   debtExtra: number
   debtMethod: DebtMethod
   /** Saldo rekening harian pada sebuah waktu; catatan sesudahnya dihitung otomatis. */

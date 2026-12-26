@@ -2,8 +2,9 @@
 import { reactive, ref } from 'vue'
 import { fromBackup, toBackup, toXlsx } from '../lib/backup'
 import { dayShort } from '../lib/dates'
-import { entries, ledger, need, now, plan, saveSettings, say, setAll } from '../lib/store'
-import type { Assumptions } from '../lib/types'
+import { entries, ledger, mode, need, now, plan, saveSettings, say, setAll, setIncomeMode } from '../lib/store'
+import type { Assumptions, IncomeMode } from '../lib/types'
+import Choice from '../ui/Choice.vue'
 import { install, installed, installEvent } from '../ui/install'
 import Sheet from '../ui/Sheet.vue'
 import { show } from '../ui/state'
@@ -53,6 +54,12 @@ async function wipe(): Promise<void> {
   say('Semua data di perangkat ini dihapus.', () => void setAll(before.book, before.entries))
 }
 
+function pickMode(to: IncomeMode): void {
+  if (to === mode.value) return
+  setIncomeMode(to)
+  a.emergencyMonths = need.value.settings.assumptions.emergencyMonths
+  if (to !== 'tetap') show({ name: 'lean' })
+}
 const a = reactive({ ...need.value.settings.assumptions })
 const RATES: [keyof Assumptions, string, string][] = [
   ['cutNeeds', 'Potongan saran untuk Kebutuhan', '%'], ['cutWants', 'Potongan saran untuk Keinginan', '%'], ['surprise', 'Cadangan tak terduga dari pemasukan', '%'],
@@ -72,6 +79,11 @@ function set(k: keyof Assumptions, unit: string, e: Event): void {
       <p class="soft small">Data hanya ada di perangkat ini. Kalau ponsel hilang atau data peramban dibersihkan, hanya cadangan yang bisa mengembalikannya. {{ need.settings.lastBackup ? `Terakhir dicadangkan ${dayShort(need.settings.lastBackup)}.` : 'Belum pernah dicadangkan.' }}</p>
       <div class="acts"><button type="button" class="btn" @click="backup">Buat cadangan</button><label class="btn plain file">Pulihkan<input type="file" accept=".json,application/json" aria-label="Pulihkan dari berkas cadangan" @change="restore" /></label></div>
       <p v-if="error" class="over small" role="alert">{{ error }}</p>
+    </section>
+    <section>
+      <h3>Cara uang masuk</h3>
+      <p class="soft small">{{ mode === 'tetap' ? 'Jatah harian dihitung dari batas belanja sebulan.' : 'Jatah harian dihitung dari uang yang ada, tagihan 30 hari ke depan, dan pemasukan bulan sepi.' }}</p>
+      <Choice :model-value="mode" label="Cara uang masuk" class="modes" :options="[{ value: 'tetap', text: 'Gaji tetap' }, { value: 'tidak-tentu', text: 'Tidak tentu' }, { value: 'campuran', text: 'Campuran' }]" @pick="pickMode" />
     </section>
     <section>
       <h3>Masuk dan keluar data</h3>
@@ -106,6 +118,7 @@ section { padding: 16px 0; border-top: 1px solid var(--line); }
 section:first-child { border-top: 0; padding-top: 4px; }
 h3 { margin-bottom: 4px; }
 .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.modes { margin-top: 12px; }
 .list { display: grid; justify-items: start; }
 .file { position: relative; overflow: hidden; }
 .file:focus-within { outline: 3px solid var(--pen); outline-offset: 2px; }
