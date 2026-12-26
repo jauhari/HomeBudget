@@ -9,20 +9,34 @@ import sys
 from pathlib import Path
 
 from openpyxl import Workbook
-from openpyxl.chart import LineChart, Reference
+from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.chart.series import SeriesLabel
+from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.chart.text import RichText
+from openpyxl.drawing.line import LineProperties
+from openpyxl.drawing.text import CharacterProperties, Font as DFont, Paragraph, ParagraphProperties
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 import data_contoh as D
 
-RP = '"Rp"#,##0;("Rp"#,##0);"-"'
-PCT = '0.0%;(0.0%);"-"'
-TGL, BLN, INT = "dd/mm/yyyy", "mmm yyyy", '0;-0;"-"'
-NAVY, ABU, KUNING = "1F3A5F", "F2F4F7", "FFF8D6"
-GARIS = Border(bottom=Side(style="hair", color="B8C0CC"))
+# Format akuntansi: angka rata kanan, minus dalam kurung, nol jadi strip. RPS memakai lambang Rp di tepi kiri sel
+# (untuk ringkasan dan total); RP tanpa lambang (untuk isi tabel).
+RP = '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)'
+RPS = '_("Rp"* #,##0_);_("Rp"* (#,##0);_("Rp"* "-"_);_(@_)'
+RPK = '"Rp"#,##0;("Rp"#,##0);"-"'  # angka besar di kartu Dasbor
+PCT = '0.0%_);(0.0%);"-"_)'
+TGL, BLN, INT = "dd/mm/yyyy", "[$-421]mmm yyyy", '0_);(0);"-"_)'
+NAVY, BIRU, TINTA, REDUP = "16324F", "257DE0", "1F2937", "5B6675"
+KEPALA, ABU, KREM, GARIS_WARNA = "E8EDF3", "F4F6F9", "FFFAE6", "E3E8EE"
+EMAS, HELPER = "C99A2E", "9AA5B1"
+sisi = lambda gaya, warna=NAVY: Side(style=gaya, color=warna)
+GARIS = Border(bottom=sisi("thin", GARIS_WARNA))
+GARIS_TOTAL = Border(top=sisi("thin"), bottom=sisi("double"))
+GARIS_SUBTOTAL = Border(top=sisi("thin"), bottom=sisi("thin", GARIS_WARNA))
 ISI = lambda c: PatternFill("solid", fgColor=c)
 
 TX1, TX2 = 6, 2005        # baris Transaksi
@@ -39,7 +53,11 @@ KAT = f"Anggaran!$A${KT1}:$A${KT2}"
 SIFAT = f"Anggaran!$B${KT1}:$B${KT2}"
 BATAS = f"Anggaran!$I${KT1}:$I${KT2}"
 NAIK = '"Naik"'
+NAMA_PENUH = '"Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"'
 NAMA_BLN = '"Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"'
+
+
+KONSUMSI = ("Tetap", "Kebutuhan", "Keinginan", "Tak Terduga")
 
 
 def rp(x):
@@ -59,66 +77,100 @@ def pilih_sifat(sifat):
     return "(" + "+".join(f'({SIFAT}="{s}")' for s in sifat) + ")"
 
 
+def huruf(size=10, warna=TINTA, **k):
+    return Font(name="Arial", size=size, color=warna, **k)
+
+
 class Lembar:
     """Pembungkus tipis supaya gaya sel konsisten."""
+    semua = []
 
-    def __init__(self, wb, nama, judul, sub, lebar, warna=NAVY):
+    def __init__(self, wb, nama, judul, sub, lebar, warna=NAVY, satu_halaman=False):
         self.ws = ws = wb.create_sheet(nama)
+        self.kepala_ada, self.lebar = [], len(lebar)
+        Lembar.semua.append(self)
         ws.sheet_view.showGridLines = False
         ws.sheet_properties.tabColor = warna
+        if warna == HELPER:
+            ws.sheet_state = "hidden"
         for i, w in enumerate(lebar, 1):
             ws.column_dimensions[L(i)].width = w
+            for r in (1, 2):
+                ws.cell(r, i).fill = ISI(NAVY)
         ws["A1"], ws["A2"] = judul, sub
-        ws["A1"].font = Font(name="Arial", size=16, bold=True, color=NAVY)
-        ws["A2"].font = Font(name="Arial", size=10, italic=True, color="5B6675")
-        ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = "landscape", 1, 0
+        ws["A1"].font, ws["A2"].font = huruf(16, "FFFFFF", bold=True), huruf(9, "C9D5E3")
+        ws["A1"].alignment = Alignment(horizontal="left", vertical="bottom", indent=1)
+        ws["A2"].alignment = Alignment(horizontal="left", vertical="top", indent=1)
+        ws.row_dimensions[1].height, ws.row_dimensions[2].height = 32, 20
+        ws.page_setup.orientation, ws.page_setup.paperSize = "landscape", 9
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, int(satu_halaman)
         ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_margins.left = ws.page_margins.right = 0.4
+        ws.oddFooter.left.text, ws.oddFooter.right.text = "&A", "Halaman &P dari &N"
 
     def isi(self, ref, v, fmt=None, input=False, tebal=False, wrap=False, rata=None):
         c = self.ws[ref]
         c.value = v
-        warna = "000000"
         if input:
-            c.fill, warna = ISI(KUNING), "0000FF"
-        elif isinstance(v, str) and re.fullmatch(r"=[A-Za-z_]+!\$?[A-Z]+\$?\d+", v):
-            warna = "008000"
-        c.font = Font(name="Arial", size=10, bold=tebal, color=warna)
+            c.fill = ISI(KREM)
+        c.font = huruf(warna="0000FF" if input else TINTA, bold=tebal)
         c.border = GARIS
         if fmt:
             c.number_format = fmt
         rata = rata or (None if fmt else "left")
-        c.alignment = Alignment(wrap_text=wrap, vertical="center", horizontal=rata, indent=int(rata == "left" and c.column > 1))
+        c.alignment = Alignment(wrap_text=wrap, vertical="center", horizontal=rata, indent=int(rata == "left"))
         return c
 
     def kepala(self, baris, judul, kol=1):
         for i, j in enumerate(judul, kol):
             c = self.ws.cell(baris, i, j)
-            c.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
-            c.fill = ISI(NAVY)
-            c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
+            c.font, c.fill = huruf(9, NAVY, bold=True), ISI(KEPALA)
+            c.border = Border(top=sisi("thin"), bottom=sisi("medium"))
+        self.kepala_ada.append((baris, kol, len(judul)))
         self.ws.row_dimensions[baris].height = 32
 
     def bagian(self, baris, teks):
         c = self.ws.cell(baris, 1, teks)
-        c.font = Font(name="Arial", size=12, bold=True, color=NAVY)
+        c.font, c.alignment = huruf(12, NAVY, bold=True), Alignment(horizontal="left", vertical="center", indent=1)
+        self.ws.row_dimensions[baris].height = 24
 
-    def kartu(self, baris, label, v, fmt=None, cat=None, input=False, tebal=False):
-        self.isi(f"A{baris}", label)
-        self.isi(f"B{baris}", v, fmt, input=input, tebal=tebal, rata="right")
+    def kartu(self, baris, label, v, fmt=None, cat=None, input=False, tebal=False, total=False):
+        self.isi(f"A{baris}", label, tebal=total)
+        self.isi(f"B{baris}", v, RPS if fmt == RP else fmt, input=input, tebal=tebal or total, rata=None if fmt == RP else "right")
+        if total:
+            self.garis_total(baris, 2)
         if cat:
             self.catatan(f"C{baris}", cat)
 
     def catatan(self, ref, teks):
         self.ws[ref] = teks
-        self.ws[ref].font = Font(name="Arial", size=9, italic=True, color="5B6675")
-        self.ws[ref].alignment = Alignment(vertical="center", horizontal="left", indent=int(not ref.startswith("A")))
+        self.ws[ref].font = huruf(9, REDUP)
+        self.ws[ref].alignment = Alignment(vertical="center", horizontal="left", indent=1)
 
-    def total(self, baris, kolom, r1, r2, fmt=RP, label="TOTAL", sampai=None):
-        for i in range(1, (sampai or max(kolom)) + 1):
+    def garis_total(self, baris, sampai, gaya=GARIS_TOTAL, dari=1):
+        for i in range(dari, sampai + 1):
+            c = self.ws.cell(baris, i)
+            c.border, c.fill = gaya, ISI(ABU)
+
+    def total(self, baris, kolom, r1, r2, fmt=RPS, label="TOTAL", sampai=None):
+        sampai = sampai or max(kolom)
+        for i in range(1, sampai + 1):
             k = L(i)
             v = label if i == 1 else f"=SUM({k}{r1}:{k}{r2})" if i in kolom else None
-            c = self.isi(f"{k}{baris}", v, fmt if i in kolom else None, tebal=True)
-            c.fill = ISI(ABU)
+            self.isi(f"{k}{baris}", v, fmt if i in kolom else None, tebal=True)
+        self.garis_total(baris, sampai)
+
+    def selesai(self):
+        """Ratakan judul kolom mengikuti isinya, samakan tinggi baris, dan siapkan cetak."""
+        ws = self.ws
+        for b, k, n in self.kepala_ada:
+            for i in range(k, k + n):
+                bawah = next((c for c in (ws.cell(b + 1, i), ws.cell(b + 2, i)) if c.number_format != "General"), ws.cell(b + 1, i))
+                angka = bawah.number_format != "General" and bawah.alignment.horizontal != "left"
+                ws.cell(b, i).alignment = Alignment(wrap_text=True, vertical="center", horizontal="right" if angka else "left", indent=0 if angka else 1)
+        for r in range(3, ws.max_row + 1):
+            if ws.row_dimensions[r].height is None:
+                ws.row_dimensions[r].height = 19 if r > 3 else 10 if ws["A3"].value is None else 19
 
     def pilihan(self, sel, sumber):
         dv = DataValidation(type="list", formula1=sumber if "!" in sumber else f'"{sumber}"', allow_blank=True)
@@ -126,21 +178,28 @@ class Lembar:
         dv.add(sel)
 
     def warnai(self, sel, rumus, bg, fg):
-        self.ws.conditional_formatting.add(sel, FormulaRule(formula=[rumus], fill=ISI(bg), font=Font(color=fg)))
+        self.ws.conditional_formatting.add(sel, FormulaRule(formula=[rumus], fill=ISI(bg) if bg else None, font=Font(color=fg)))
 
-    def merah(self, sel, rumus): self.warnai(sel, rumus, "FBD9D5", "9C1C12")
-    def hijau(self, sel, rumus): self.warnai(sel, rumus, "DDF1E0", "1D6B32")
+    def kuning(self, sel, rumus): self.warnai(sel, rumus, "FEF3DC", "8A5300")
+
+    def pudar(self, sel, rumus):
+        """Sembunyikan strip di baris cadangan yang belum dipakai."""
+        self.warnai(sel, rumus, None, "FFFFFF")
+
+    def merah(self, sel, rumus): self.warnai(sel, rumus, "FDECEA", "9C1C12")
+    def hijau(self, sel, rumus): self.warnai(sel, rumus, "E7F4EA", "1D6B32")
 
 
 # ---------------------------------------------------------------- Pengaturan
 def pengaturan(wb, contoh):
-    s = Lembar(wb, "Pengaturan", "Pengaturan", "Semua asumsi ada di sini. Ubah sel kuning; sheet lain ikut berubah.", [44, 18, 95])
+    s = Lembar(wb, "Pengaturan", "Pengaturan", "Semua asumsi ada di sini. Ubah sel krem; sheet lain ikut berubah.", [44, 18, 100], EMAS)
     s.kepala(4, ["Asumsi", "Nilai", "Penjelasan"])
     P, baris = {}, 5
 
     def tambah(kunci, label, v, fmt, cat, input=True):
         nonlocal baris
         s.kartu(baris, label, v, fmt, cat, input=input)
+        s.ws[f"C{baris}"].border = GARIS
         P[kunci] = f"Pengaturan!$B${baris}"
         baris += 1
 
@@ -178,31 +237,37 @@ def pengaturan(wb, contoh):
 
 # ---------------------------------------------------------------- Transaksi + Kamus
 def transaksi(wb, contoh):
-    s = Lembar(wb, "Transaksi", "Transaksi", "Tempel mutasi rekening di kolom kuning A-D. Kategori terisi otomatis dari Kamus; isi kolom E hanya untuk mengoreksi.",
-               [13, 40, 15, 15, 22, 24, 12, 22, 9])
-    s.catatan("A3", "Tanggal harus format tanggal (rata kanan), jumlah harus angka tanpa 'Rp'. Jangan tempel nomor rekening atau nomor kartu.")
-    s.kepala(5, ["Tanggal", "Keterangan", "Keluar (Rp)", "Masuk (Rp)", "Koreksi kategori", "Kategori", "Bulan", "Toko/jasa", "Baris Kamus"])
+    s = Lembar(wb, "Transaksi", "Transaksi", "Tempel mutasi rekening di kolom krem A-D. Kategori terisi otomatis dari Kamus; kolom Koreksi hanya untuk membetulkan.",
+               [13, 40, 16, 16, 24, 26, 13, 24, 9], EMAS)
+    s.catatan("A3", "Jumlah diisi angka saja, tanpa 'Rp'. Tanggal yang tidak terbaca berubah merah. Jangan tempel nomor rekening atau nomor kartu.")
+    for a, z, teks, latar in (("A", "E", "ANDA ISI", KREM), ("F", "H", "TERISI OTOMATIS", ABU)):
+        for k in range(ord(a), ord(z) + 1):
+            s.ws[f"{chr(k)}4"].fill = ISI(latar)
+        s.ws[f"{a}4"], s.ws[f"{a}4"].font = teks, huruf(8, REDUP, bold=True)
+        s.ws[f"{a}4"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    s.kepala(5, ["Tanggal", "Keterangan", "Keluar", "Masuk", "Koreksi kategori", "Kategori", "Bulan", "Toko/jasa", "Baris Kamus"])
     kata, awal = f"Kamus!$A${KM1}:$A${KM2}", KM1 - 1
     data = D.transaksi() if contoh else []
     for r in range(TX1, TX2 + 1):
         t = data[r - TX1] if r - TX1 < len(data) else (None,) * 4
         for k, v, f in zip("ABCDE", (*t, None), (TGL, None, RP, RP, None)):
-            s.isi(f"{k}{r}", v, f, input=True)
+            s.isi(f"{k}{r}", v, f, input=True, rata="left" if k == "A" else None)
         # Kata kunci terpanjang menang (GOFOOD mengalahkan GO); seri dimenangkan baris teratas.
         s.isi(f"I{r}", f'=IF(B{r}="",0,MOD(1000-MOD(SUMPRODUCT(MAX(({kata}<>"")*ISNUMBER(SEARCH({kata},B{r}))*(LEN({kata})*1000+1000-(ROW({kata})-{awal})))),1000),1000))', INT)
         s.isi(f"F{r}", f'=IF(B{r}="","",IF(E{r}<>"",E{r},IF(I{r}=0,"Belum dikategorikan",INDEX(Kamus!$C${KM1}:$C${KM2},I{r}))))')
-        s.isi(f"G{r}", f'=IF(ISNUMBER(A{r}),DATE(YEAR(A{r}),MONTH(A{r}),1),"")', BLN)
+        s.isi(f"G{r}", f'=IF(ISNUMBER(A{r}),DATE(YEAR(A{r}),MONTH(A{r}),1),"")', BLN, rata="left")
         s.isi(f"H{r}", f'=IF(OR(B{r}="",I{r}=0),"",INDEX(Kamus!$B${KM1}:$B${KM2},I{r}))')
     s.pilihan(f"E{TX1}:E{TX2}", KAT)
     s.merah(f"F{TX1}:F{TX2}", f'$F{TX1}="Belum dikategorikan"')
     s.merah(f"A{TX1}:A{TX2}", f'AND($A{TX1}<>"",NOT(ISNUMBER($A{TX1})))')
-    s.ws.freeze_panes = f"C{TX1}"
+    s.ws.freeze_panes, s.ws.print_title_rows = f"A{TX1}", "1:5"
+    s.ws.column_dimensions["I"].outlineLevel, s.ws.column_dimensions["I"].hidden = 1, True  # nomor baris Kamus, hanya untuk rumus
     s.ws.auto_filter.ref = f"A5:I{TX2}"
 
 
 def kamus(wb):
     s = Lembar(wb, "Kamus", "Kamus kata kunci", "Kalau Keterangan mengandung kata kunci ini, kategorinya terisi sendiri. Kata kunci terpanjang menang. Tambah baris di bawah.",
-               [24, 24, 26, 16])
+               [28, 28, 28, 18], EMAS)
     s.kepala(4, ["Kata kunci", "Toko/jasa", "Kategori", "Tanda"])
     for r in range(KM1, KM2 + 1):
         k = D.KAMUS[r - KM1] if r - KM1 < len(D.KAMUS) else (None,) * 4
@@ -222,17 +287,17 @@ def neto(kat, bulan, sifat):
 
 def anggaran(wb, P):
     s = Lembar(wb, "Anggaran", "1. Anggaran bulanan", "Pemasukan, batas per kategori, target tabungan, dan urutan pelunasan utang.",
-               [30, 18, 15, 15, 15, 15, 15, 17, 16, 12, 44])
+               [30, 18, 15, 15, 15, 15, 15, 15, 16, 12, 50], satu_halaman=True)
     luar = batas_sifat("Tetap", "Kebutuhan", "Keinginan", "Tak Terduga")
     s.kartu(4, "Pemasukan rencana", f"={batas_sifat('Pemasukan')}", RP, "Rata-rata bulan dasar, kecuali Anda isi sendiri di kolom H.")
     s.kartu(5, "Batas pengeluaran", f"={luar}", RP, "Tetap + Kebutuhan + Keinginan + Tak Terduga.")
     s.kartu(6, "Cicilan utang", f"={batas_sifat('Utang')}", RP, "Semua cicilan minimum + bayar ekstra, dari sheet Utang.")
     s.kartu(7, "Tabungan", f"={batas_sifat('Tabungan')}", RP, "Dari sheet Tabungan.")
-    s.kartu(8, "Sisa belum dialokasikan", "=B4-B5-B6-B7", RP, "Uang bebas. Kalau minus, turunkan batas Keinginan dulu.", tebal=True)
+    s.kartu(8, "Sisa belum dialokasikan", "=B4-B5-B6-B7", RP, "Uang bebas. Kalau minus, turunkan batas Keinginan dulu.", total=True)
     s.kartu(9, "Target tabungan", f"=ROUNDUP(B4*{P['target_tab']},-4)", RP)
     s.isi("C9", '=IF(B4=0,"Isi Transaksi dulu",IF(B7>=B9,"Rencana tabungan sudah mencapai target","Kurang "&' + rp("B9-B7") + '&" dari target"))')
     s.kartu(10, "Urutan pelunasan utang", None)
-    s.isi("B10", "=Utang!$B$7")
+    s.isi("B10", "=Utang!$B$7", tebal=True)
     s.merah("B8", "$B$8<0")
     s.bagian(12, "Rencana per kategori")
     s.catatan("A13", "Nama kategori boleh diganti (samakan juga di Kamus). Kolom H menimpa saran.")
@@ -263,13 +328,14 @@ def anggaran(wb, P):
         s.isi(f"I{r}", f'=IF(H{r}="",G{r},H{r})', RP, tebal=True)
         s.isi(f"J{r}", f'=IF(OR($B$4=0,B{r}="Pemasukan"),0,I{r}/$B$4)', PCT)
         s.catatan(f"K{r}", ket)
-    s.ws.freeze_panes = "B15"
+        s.ws[f"K{r}"].border = GARIS
+    s.ws.freeze_panes = "A3"
 
 
 # ---------------------------------------------------------------- 2. Kebocoran
 def kebocoran(wb, P):
     h = Lembar(wb, "Hitung_Bocor", "Perhitungan Kebocoran", "Otomatis, jangan diubah. Satu baris per toko/jasa di Kamus.",
-               [24, 24, 14, 14, 14, 14, 14, 10, 14, 20, 16, 16, 16, 12, 16], "9AA5B1")
+               [24, 24, 14, 14, 14, 14, 14, 10, 14, 20, 16, 16, 16, 12, 16], HELPER)
     h.kepala(4, ["Toko/jasa", "Kategori", "Tanda", "Sifat", "Bulan 1", "Bulan 2", "Bulan 3", "Kali", "Rata-rata/transaksi", "Jenis", "Biaya per tahun", "Kunci urut", "Kunci nego", "Naik?", "Kenaikan per bulan"])
     m = [f"EDATE({P['bocor']},{i})" for i in (-2, -1, 0)]
     for r in range(KM1, KM2 + 1):
@@ -289,16 +355,18 @@ def kebocoran(wb, P):
         h.isi(f"J{r}", f'=IF(OR(A{r}="",G{r}<=0),"",IF(C{r}="Biaya","Biaya",IF(OR(C{r}="Langganan",AND(D{r}="Keinginan",MIN(E{r}:G{r})>0,H{r}=3,MAX(E{r}:G{r})-MIN(E{r}:G{r})<=0.05*MAX(E{r}:G{r}))),"Langganan",'
                         f'IF(AND(D{r}="Keinginan",I{r}<={P["kecil"]},H{r}>={P["n_bocor"]}*{P["sering"]}),"Kecil tapi sering",IF(N{r}>0,"Naik","")))))')
         h.isi(f"K{r}", f'=IF(J{r}="",0,IF(J{r}="Naik",O{r}*12,SUM(E{r}:G{r})/{P["n_bocor"]}*12))', RP)
-        h.isi(f"L{r}", f"=IF(K{r}>0,K{r}+(1000-ROW())/1000000,0)", "0.000000")
-        h.isi(f"M{r}", f'=IF(AND(C{r}="Bisa nego",G{r}>0),G{r}+(1000-ROW())/1000000,0)', "0.000000")
+        h.isi(f"L{r}", f"=IF(K{r}>0,K{r}+(1000-ROW())/1000000,0)", RP)
+        h.isi(f"M{r}", f'=IF(AND(C{r}="Bisa nego",G{r}>0),G{r}+(1000-ROW())/1000000,0)', RP)
     h.ws.freeze_panes = "B5"
 
     s = Lembar(wb, "Kebocoran", "2. Pencari kebocoran", "Sepuluh kebocoran terbesar dalam 3 bulan terakhir, biaya setahunnya, dan apa yang dilakukan.",
-               [6, 24, 20, 22, 14, 14, 14, 12, 17, 18, 34, 18])
-    s.isi("A4", "Total biaya kebocoran per tahun"); s.isi("E4", "=SUM(I11:I20)", RP, tebal=True)
-    s.isi("A5", "Potensi hemat per tahun"); s.isi("E5", "=SUM(L11:L20)", RP, tebal=True)
-    s.isi("A6", "  dari yang dipotong hari ini"); s.isi("E6", '=SUMIFS(L11:L20,J11:J20,"Potong hari ini")', RP)
-    s.isi("A7", "  dari yang dibatasi"); s.isi("E7", '=SUMIFS(L11:L20,J11:J20,"Batasi")', RP)
+               [7, 24, 20, 22, 17, 14, 14, 12, 17, 18, 36, 18], satu_halaman=True)
+    for r, teks, f in ((4, "Total biaya kebocoran per tahun", "=SUM(I11:I20)"), (5, "Potensi hemat per tahun", "=SUM(L11:L20)"),
+                       (6, "dari yang dipotong hari ini", '=SUMIFS(L11:L20,J11:J20,"Potong hari ini")'), (7, "dari yang dibatasi", '=SUMIFS(L11:L20,J11:J20,"Batasi")')):
+        for k in "ABCD":
+            s.isi(f"{k}{r}", teks if k == "A" else None, tebal=r < 6)
+        s.ws[f"A{r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1 if r < 6 else 3)
+        s.isi(f"E{r}", f, RPS, tebal=r < 6)
     s.catatan("A8", "Hanya toko/jasa yang ada di Kamus yang terbaca. 'Naik' menghitung kenaikannya saja, bukan seluruh belanjanya.")
     s.kepala(10, ["No", "Toko/jasa", "Jenis", "Kategori", None, None, None, "Kenaikan", "Biaya per tahun", "Tindakan", "Batas baru", "Potensi hemat/tahun"])
     for k, b in zip("EFG", m):
@@ -307,7 +375,7 @@ def kebocoran(wb, P):
     for i, r in enumerate(range(11, 21), 1):
         ada = f"LARGE({hb('L')},$A{r})>0"
         ambil = lambda k, kosong: f"=IF({ada},INDEX({hb(k)},MATCH(LARGE({hb('L')},$A{r}),{hb('L')},0)),{kosong})"
-        s.isi(f"A{r}", i, INT)
+        s.isi(f"A{r}", i, "0", rata="left")
         for k, src in zip("BCD", "AJB"):
             s.isi(f"{k}{r}", ambil(src, '""'))
         for k, src, f in (("E", "E", RP), ("F", "F", RP), ("G", "G", RP), ("H", "N", PCT), ("I", "K", RP)):
@@ -316,15 +384,15 @@ def kebocoran(wb, P):
         s.isi(f"L{r}", f'=IF(J{r}="",0,IF(J{r}="Batasi",I{r}*{P["batasi"]},I{r}))', RP)
         s.isi(f"K{r}", f'=IF(J{r}="","",IF(J{r}="Batasi","Maksimal "&{rp(f"ROUND(IF(C{r}={NAIK},G{r}-L{r}/12,(I{r}-L{r})/12),-3)")}&" per bulan",IF(C{r}="Biaya","Cari rekening/metode bebas biaya","Berhenti kalau jarang dipakai")))')
     s.merah("J11:J20", '$J11="Potong hari ini"')
-    s.warnai("J11:J20", '$J11="Batasi"', "FDEBC8", "8A5300")
+    s.kuning("J11:J20", '$J11="Batasi"')
 
     s.bagian(23, "Naskah menelepon untuk menurunkan dua tagihan")
     s.catatan("A24", "Dipilih otomatis: dua tagihan terbesar yang bertanda 'Bisa nego' di Kamus. Target 15% lebih murah adalah angka pembuka, bukan janji.")
     for n, r in ((1, 26), (2, 33)):
         kunci = f"LARGE({hb('M')},{n})"
-        s.isi(f"A{r}", n, INT, tebal=True)
+        s.isi(f"A{r}", n, "0", tebal=True, rata="left")
         s.isi(f"B{r}", f'=IF({kunci}>0,INDEX({hb("A")},MATCH({kunci},{hb("M")},0)),"")', tebal=True)
-        s.isi(f"C{r}", f"=IF({kunci}>0,ROUND({kunci},0),0)", RP)
+        s.isi(f"C{r}", f"=IF({kunci}>0,ROUND({kunci},0),0)", RPS)
         kalimat = [
             f'"Buka: Halo, saya pelanggan "&B{r}&". Saat ini saya membayar "&{rp(f"C{r}")}&" per bulan dan sedang merapikan anggaran rumah."',
             f'"Minta: Apakah ada paket atau promo pelanggan lama di sekitar "&{rp(f"ROUND(C{r}*0.85,-3)")}&" per bulan dengan manfaat yang sama?"',
@@ -336,7 +404,7 @@ def kebocoran(wb, P):
             s.ws.merge_cells(f"B{r+j}:K{r+j}")
             s.isi(f"B{r+j}", f'=IF($B{r}="","",{k})', wrap=True)
             s.ws.row_dimensions[r + j].height = 28
-    s.ws.freeze_panes = "A4"
+    s.ws.freeze_panes = "A3"
 
 
 # ---------------------------------------------------------------- 3. Tagihan
@@ -376,11 +444,11 @@ def tagihan(wb, P, contoh):
         s.isi(f"I{r}", f'=IF(G{r}="","",MIN({gaji}))', "0")
         s.isi(f"J{r}", f'=IF(G{r}="","",IF(AND(I{r}<={P["jarak"]},OR(D{r}<>"Ya",E{r}="Ya")),"Sudah baik",IF(I{r}>{P["jarak"]},"Minta geser ke tanggal "&(MOD($B$6+1,28)+1)&". ","")&IF(AND(D{r}="Ya",E{r}<>"Ya"),"Aktifkan autopay.","")))')
     s.pilihan(f"D{t1}:E{t2}", "Ya,Tidak"); s.pilihan(f"F{t1}:F{t2}", "Bersama,A,B")
-    s.warnai(f"J{t1}:J{t2}", f'LEFT($J{t1},5)="Minta"', "FDEBC8", "8A5300")
+    s.kuning(f"J{t1}:J{t2}", f'LEFT($J{t1},5)="Minta"')
     s.total(t2 + 1, {2}, t1, t2, sampai=10)
 
     s.bagian(39, "Uang masuk dan keluar per hari")
-    s.kepala(40, ["Tanggal", "Masuk", "Tagihan", "Tabungan + utang ekstra", "Belanja harian", "Saldo akhir", "Yang terjadi"])
+    s.kepala(40, ["Tanggal", "Masuk", "Tagihan", "Tabungan + utang ekstra", "Belanja harian", "Saldo akhir", "Yang terjadi", None, None, None])
     harian = batas_sifat("Kebutuhan", "Keinginan", "Tak Terduga")
     for i, r in enumerate(range(k1, k2 + 1)):
         s.isi(f"A{r}", f'=IF({i}<{hari},$B$4+{i},"")', TGL, rata="left")
@@ -390,9 +458,11 @@ def tagihan(wb, P, contoh):
         s.isi(f"D{r}", f"=IF($B$7={i+1},{batas_sifat('Tabungan')}+Utang!$B$4,0)", RP)
         s.isi(f"E{r}", f'=IF(A{r}="",0,{harian}/{hari})', RP)
         s.isi(f"F{r}", f"={'$B$5' if i == 0 else f'F{r-1}'}+B{r}-C{r}-D{r}-E{r}", RP)
-        nama = "&".join(f'IF(AND($A${p}<>"",$C${p}>0,{tgl(f"$C${p}")}),$A${p}&"; ","")' for p in range(p1, p2 + 1))
-        tag = "&".join(f'IF($G${t}=A{r},$A${t}&"; ","")' for t in range(t1, t2 + 1))
-        s.isi(f"G{r}", f'=IF(A{r}="","",{nama}&{tag}&IF(D{r}>0,"Transfer tabungan; ",""))')
+        nama = "&".join(f'IF(AND($A${p}<>"",$C${p}>0,{tgl(f"$C${p}")}),"• "&$A${p}&"  ","")' for p in range(p1, p2 + 1))
+        tag = "&".join(f'IF($G${t}=A{r},"• "&$A${t}&"  ","")' for t in range(t1, t2 + 1))
+        s.isi(f"G{r}", f'=IF(A{r}="","",{nama}&{tag}&IF(D{r}>0,"• Transfer tabungan",""))')
+        for k in "HIJ":
+            s.ws[f"{k}{r}"].border = GARIS
     s.merah(f"F{k1}:F{k2}", f"$F{k1}<0"); s.hijau(f"B{k1}:B{k2}", f"$B{k1}>0")
     s.catatan(f"A{k2+1}", "Belanja harian = batas Kebutuhan + Keinginan + Tak Terduga dibagi rata per hari.")
 
@@ -400,7 +470,7 @@ def tagihan(wb, P, contoh):
 # ---------------------------------------------------------------- 4. Tabungan
 def tabungan(wb, P, contoh):
     s = Lembar(wb, "Tabungan", "4. Rencana tujuan tabungan", "Berapa per bulan untuk tiap tujuan, mana yang didanai dulu, dan apa yang dikurangi kalau bulan seret.",
-               [30, 17, 17, 15, 32, 10, 10, 15, 16, 15, 16, 20, 44, 17])
+               [37, 18, 17, 15, 34, 10, 10, 15, 16, 15, 16, 20, 56, 17])
     a, z = 14, 19
     s.kartu(4, "Pemasukan rencana", "=Anggaran!$B$4", RP)
     s.kartu(5, "Batas pengeluaran + cicilan", "=Anggaran!$B$5+Anggaran!$B$6", RP)
@@ -438,7 +508,7 @@ def tabungan(wb, P, contoh):
         s.isi(f"N{r}", f'=IF(F{r}=0,0,MAX(0,MIN(I{r},$I${z+1}-$B$9-SUMIFS($I${a}:$I${z},$F${a}:$F${z},"<"&F{r}))))', RP)
     s.total(z + 1, {8, 9, 10, 14}, a, z, sampai=14)
     s.hijau(f"L{a}:L{z}", f'OR($L{a}="Tepat waktu",$L{a}="Tercapai")')
-    s.warnai(f"L{a}:L{z}", f'OR($L{a}="Mundur dari tenggat",$L{a}="Tunggu giliran")', "FDEBC8", "8A5300")
+    s.kuning(f"L{a}:L{z}", f'OR($L{a}="Mundur dari tenggat",$L{a}="Tunggu giliran")')
     s.catatan("A22", "Dana darurat selalu didanai pertama, lalu tujuan dengan tenggat terdekat. Target dana darurat dihitung otomatis.")
     s.isi("A24", f'=IF(J{z+1}>0,"Supaya semua tepat waktu, cari tambahan "&{rp(f"J{z+1}")}&" per bulan, atau mundurkan tenggat tujuan yang ditandai.",IF(I{z+1}>0,"Semua tujuan tepat waktu dengan setoran ini.",""))', tebal=True)
     s.ws["A24"].border = Border()
@@ -451,7 +521,7 @@ U1, U2 = 12, 12 + N_UTANG - 1
 
 
 def jadwal(wb, metode, kol_urut, gulir):
-    s = Lembar(wb, f"Jadwal_{metode}", f"Jadwal {metode}", "Otomatis, jangan diubah. Simulasi per bulan sampai 20 tahun.", [22, 14] + [13] * 27, "9AA5B1")
+    s = Lembar(wb, f"Jadwal_{metode}", f"Jadwal {metode}", "Otomatis, jangan diubah. Simulasi per bulan sampai 20 tahun.", [22, 14] + [13] * 27, HELPER)
     ws = s.ws
     for r, t in ((3, "Utang"), (4, "Saldo awal"), (5, "Bunga per tahun"), (6, "Cicilan minimum"), (7, "Lunas di bulan ke- (-1 = belum)")):
         s.isi(f"A{r}", t)
@@ -550,25 +620,41 @@ def utang(wb, contoh):
     s.catatan(f"A{j0+26}", "Bunga dihitung efektif per bulan dari sisa saldo. Untuk bunga flat (umum di kredit motor), isi bunga efektifnya. Cek juga penalti pelunasan dipercepat.")
 
     ch = LineChart()
-    ch.title, ch.height, ch.width, ch.roundedCorners = "Sisa utang per bulan", 8.5, 20, False
-    for m, warna in (("Snowball", "E07A1F"), ("Avalanche", "1F6FB2"), ("Minimum", "9AA5B1")):
+    ch.title, ch.height, ch.width, ch.roundedCorners = "Sisa utang per bulan (juta Rupiah)", 8.5, 20, False
+    for m, warna in (("Minimum", HELPER), ("Avalanche", BIRU), ("Snowball", "F47230")):
         kk = 5 + 4 * N_UTANG
         ch.add_data(Reference(wb[f"Jadwal_{m}"], min_col=kk, min_row=JD1, max_row=JD1 + 35))
         sr = ch.series[-1]
         sr.tx = SeriesLabel(v=m)
-        sr.graphicalProperties.line.solidFill, sr.graphicalProperties.line.width, sr.smooth = warna, 25000, False
+        sr.graphicalProperties.line.solidFill, sr.graphicalProperties.line.width, sr.smooth = warna, 25400, False
+        if m == "Snowball":  # garisnya sering berimpit dengan Avalanche
+            sr.graphicalProperties.line.dashStyle = "sysDash"
     ch.set_categories(Reference(wb["Jadwal_Avalanche"], min_col=1, min_row=JD1, max_row=JD1 + 35))
-    ch.x_axis.number_format, ch.x_axis.tickLblSkip, ch.y_axis.number_format = "mmm yy", 3, "#,##0"
-    ch.y_axis.title = "Rupiah"
-    ch.x_axis.delete = ch.y_axis.delete = ch.legend.overlay = ch.title.overlay = ch.y_axis.title.overlay = False
-    ch.legend.position = "b"
-    s.ws.add_chart(ch, f"F{b0-1}")
+    ch.x_axis.number_format, ch.x_axis.tickLblSkip, ch.y_axis.number_format = "[$-421]mmm yy", 3, '#,##0.0,,'
+    ch.x_axis.delete = ch.y_axis.delete = ch.legend.overlay = ch.title.overlay = False
+    rapikan(ch)
+    s.ws.add_chart(ch, f"G{b0-1}")
+
+
+def rapikan(ch):
+    """Gaya grafik: garis bantu tipis, teks abu, judul kecil, sel di sheet tersembunyi tetap digambar."""
+    teks = lambda size, warna, tebal=False: RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=CharacterProperties(sz=size * 100, b=tebal, solidFill=warna, latin=DFont(typeface="Arial"))), endParaRPr=CharacterProperties())])
+    ch.legend.position, ch.legend.txPr, ch.visible_cells_only = "b", teks(9, REDUP), False
+    for p in ch.title.tx.rich.p:
+        for r in p.r:
+            r.rPr = CharacterProperties(sz=1100, b=True, solidFill=NAVY, latin=DFont(typeface="Arial"))
+    for sumbu in (ch.x_axis, ch.y_axis):
+        sumbu.txPr, sumbu.majorTickMark = teks(9, REDUP), "none"
+        sumbu.graphicalProperties = GraphicalProperties(ln=LineProperties(solidFill="C9D1DB", w=9525))
+    ch.y_axis.graphicalProperties = GraphicalProperties(ln=LineProperties(noFill=True))
+    ch.y_axis.majorGridlines.spPr = GraphicalProperties(ln=LineProperties(solidFill=GARIS_WARNA, w=9525))
+    ch.graphical_properties = GraphicalProperties(ln=LineProperties(solidFill=GARIS_WARNA, w=9525))
 
 
 # ---------------------------------------------------------------- 6. Cek bulanan
 def cek_bulanan(wb, P):
-    s = Lembar(wb, "CekBulanan", "6. Cek uang bulanan", "Rencana dibanding kenyataan, satu perbaikan, dan skor yang bisa dipantau setahun.",
-               [30, 16, 16, 16, 16, 14, 18, 18, 17])
+    s = Lembar(wb, "CekBulanan", "6. Cek uang bulanan", "Rencana dibanding realisasi, satu perbaikan, dan skor yang bisa dipantau setahun.",
+               [30, 16, 16, 16, 16, 14, 18, 18, 17, 44])
     kat = [(i + KT1, n, sf) for i, (n, sf) in enumerate(D.KATEGORI) if sf not in ("Pemasukan", "Abaikan")]
     t1 = 20
     t2 = t1 + len(kat) - 1
@@ -600,10 +686,10 @@ def cek_bulanan(wb, P):
     s.kartu(13, "Biaya mengejutkan", f'=SUMIFS(D{t1}:D{kons},B{t1}:B{kons},"Tak Terduga")+SUMIFS(D{t1}:D{kons},C{t1}:C{kons},0,B{t1}:B{kons},"<>Tak Terduga")', RP, "Tak Terduga + kategori yang tidak punya batas.")
     s.kartu(14, "Belum dikategorikan", f"=SUMIFS({TX['keluar']},{TX['kat']},\"Belum dikategorikan\",{TX['bln']},$B$4)", RP, "Harus nol sebelum mempercayai skor. Tambahkan kata kuncinya di Kamus.")
     s.merah("B14", "$B$14>0")
-    s.kartu(15, "Sisa kas bulan ini", "=B9-B10-B11-B12-B14", RP, tebal=True)
-    s.bagian(17, "Rencana dibanding kenyataan")
+    s.kartu(15, "Sisa kas bulan ini", "=B9-B10-B11-B12-B14", RP, total=True)
+    s.bagian(17, "Rencana dibanding realisasi")
     s.catatan("A18", "Kolom terakhir adalah usul rencana baru. Kalau setuju, ketik angkanya di Anggaran kolom H.")
-    s.kepala(19, ["Kategori", "Sifat", "Rencana", "Kenyataan", "Selisih", "Terpakai", "Status", "Usul batas baru", "Di atas toleransi"])
+    s.kepala(19, ["Kategori", "Sifat", "Rencana", "Realisasi", "Selisih", "Terpakai", "Status", "Usul batas baru", "Di atas toleransi"])
     for r, (src, _, sf) in enumerate(kat, t1):
         s.isi(f"A{r}", f'=IF(Anggaran!A{src}="","",Anggaran!A{src})')
         s.isi(f"B{r}", f'=IF(A{r}="","","{sf}")')
@@ -621,14 +707,16 @@ def cek_bulanan(wb, P):
             s.isi(f"H{r}", f"=IF({ada},IF(D{r}>C{r},{naik},{turun}),C{r})", RP)
             s.isi(f"I{r}", f'=IF(G{r}="Jebol",E{r},0)', RP)
     s.total(t2 + 1, {3, 4, 5, 8}, t1, t2, sampai=8)
+    s.kuning(f"G{t1}:G{t2}", f'$G{t1}="Sedikit lewat"')
+    s.pudar(f"A{t1}:H{t2}", f'$A{t1}=""')
     s.merah(f"G{t1}:G{t2}", f'OR($G{t1}="Jebol",$G{t1}="Kurang")'); s.hijau(f"G{t1}:G{t2}", f'OR($G{t1}="Aman",$G{t1}="Tercapai")')
     s.isi(f"A{t2+2}", f'="Rencana baru menyisakan "&{rp(f"Anggaran!$B$4-H{t2+1}")}&" dari pemasukan rencana."'); s.ws[f"A{t2+2}"].border = Border()
+    s.ws.column_dimensions["I"].outlineLevel, s.ws.column_dimensions["I"].hidden = 1, True
     assert t2 + 2 < 47
 
     s.bagian(47, "Skor sepanjang tahun")
     s.catatan("A48", "Skor 0-100 = 40 x kategori yang sesuai batas + 30 x tabungan + 20 x utang (dibanding rencana, maksimal 100%) + 10 bila kas tidak minus. Memakai batas yang berlaku sekarang.")
-    s.kepala(50, ["Bulan", "Pemasukan", "Pengeluaran", "Tabungan", "Utang dibayar", "Kategori sesuai batas", "Skor", "Satu baris"])
-    s.ws.column_dimensions["H"].width = 58
+    s.kepala(50, ["Bulan", "Pemasukan", "Pengeluaran", "Tabungan", "Utang dibayar", "Kategori sesuai batas", "Skor", "Satu baris", None, None])
     for i, r in enumerate(range(51, 63)):
         s.isi(f"A{r}", f"=EDATE({P['dasar']},3)" if i == 0 else f"=EDATE(A{r-1},1)", BLN, rata="left")
         kol = L(3 + i)
@@ -645,13 +733,15 @@ def cek_bulanan(wb, P):
         rasio = lambda x, sfx: f"IF({batas_sifat(sfx)}>0,MAX(0,MIN(1,{x}/{batas_sifat(sfx)})),1)"
         s.isi(f"G{r}", f'=IF({ada_r},ROUND(40*F{r}+30*{rasio(f"D{r}", "Tabungan")}+20*{rasio(f"E{r}", "Utang")}+10*(B{r}>=C{r}+D{r}+E{r}),0),"")', "0", tebal=True)
         s.isi(f"H{r}", f'=IF(G{r}="","",{bln(f"A{r}")}&": "&G{r}&"/100, keluar "&{rp(f"C{r}")}&", nabung "&{rp(f"D{r}")})')
-    s.ws.freeze_panes = "A4"
+        s.ws[f"J{r}"].border = GARIS
+    s.ws.freeze_panes = "A3"
+    return {src: r for r, (src, _, _) in enumerate(kat, t1)}
 
 
-def hitung_bulanan(wb):
+def hitung_bulanan(wb, P):
     """Neto per kategori per bulan. Dipisah karena SUMIFS di Google Sheets tidak menerima larik kriteria."""
-    s = Lembar(wb, "Hitung_Bulanan", "Perhitungan CekBulanan", "Otomatis, jangan diubah. Jumlah bersih per kategori untuk 12 bulan catatan skor.", [30, 16] + [14] * 12 + [16], "9AA5B1")
-    s.kepala(4, ["Kategori", "Sifat"] + [None] * 12 + ["Jumlah transaksi"])
+    s = Lembar(wb, "Hitung_Bulanan", "Perhitungan CekBulanan", "Otomatis, jangan diubah. Jumlah bersih per kategori untuk 12 bulan catatan skor.", [30, 16] + [14] * 12 + [16, 16, 16], HELPER)
+    s.kepala(4, ["Kategori", "Sifat"] + [None] * 12 + ["Jumlah transaksi", "Pengeluaran bulan dicek", "Kunci urut"])
     for i in range(12):
         c = s.ws.cell(4, 3 + i, f"=CekBulanan!$A${51 + i}")
         c.number_format = BLN
@@ -663,6 +753,8 @@ def hitung_bulanan(wb):
             k = L(3 + i)
             s.isi(f"{k}{r}", f'=IF($A{r}="",0,{neto(f"$A{r}", f"{k}$4", sifat)})', RP)
         s.isi(f"O{r}", f'=IF($A{r}="",0,COUNTIF({TX["kat"]},$A{r}))', INT)
+        s.isi(f"P{r}", f'=IF($A{r}="",0,{neto(f"$A{r}", P["cek"], sifat)})' if sifat in KONSUMSI else 0, RP)
+        s.isi(f"Q{r}", f"=IF(P{r}>0,P{r}+(1000-ROW())/1000000,0)", RP)
     s.ws.freeze_panes = "C5"
 
 
@@ -678,6 +770,7 @@ def bersama(wb, P, contoh):
     b1, b2 = 21, 41
 
     def baris(r, l, a, b, f=RP, tot=True, tebal=False):
+        f = RPS if tebal else f
         s.isi(f"A{r}", l, tebal=tebal); s.isi(f"B{r}", a, f, tebal=tebal); s.isi(f"C{r}", b, f, tebal=tebal)
         s.isi(f"D{r}", f"=B{r}+C{r}" if tot else None, f, tebal=tebal)
     baris(5, "Pemasukan", f"={gaji('A')}", f"={gaji('B')}")
@@ -692,7 +785,7 @@ def bersama(wb, P, contoh):
     s.isi("A14", "Pilihan yang dipakai (1 atau 2)"); s.isi("B14", 2, "0", input=True); s.pilihan("B14", "1,2")
     s.catatan("A15", "Uang pribadi = sisa setelah bagian bersama dan tagihan sendiri; pakai untuk kategori Keinginan masing-masing tanpa perlu lapor.")
     s.bagian(18, "Daftar biaya bersama")
-    s.catatan("A19", "Tagihan terisi dari sheet Tagihan. Tiga baris kuning di bawah untuk biaya lain. Milik A atau B = dibayar penuh oleh orang itu.")
+    s.catatan("A19", "Tagihan terisi dari sheet Tagihan. Tiga baris krem di bawah untuk biaya lain. Milik A atau B = dibayar penuh oleh orang itu.")
     s.kepala(20, ["Biaya", "Jumlah", "Milik", None, None, None, None])
     for k, n, p in (("D", na, "1"), ("E", nb, "1"), ("F", na, "2"), ("G", nb, "2")):
         s.ws[f"{k}20"] = f'="Pilihan {p}: "&{n}'
@@ -710,6 +803,7 @@ def bersama(wb, P, contoh):
             s.isi(f"{ka}{r}", f'=IF(C{r}="A",B{r},IF(C{r}="B",0,B{r}*{porsi}))', RP)
             s.isi(f"{kb}{r}", f"=B{r}-{ka}{r}", RP)
     s.pilihan(f"C{b1+15}:C{b2}", "Bersama,A,B")
+    s.pudar(f"A{b1}:G{b1+14}", f'$A{b1}=""')
     s.total(b2 + 1, {2, 4, 5, 6, 7}, b1, b2, sampai=7)
 
     s.bagian(45, "Agenda ngobrol uang bulanan (30 menit)")
@@ -721,8 +815,8 @@ def bersama(wb, P, contoh):
     c1, c2 = 61, 120
     pa = f'IF($B$14=1,0.5,$B$6)'
     s.kartu(55, "Total dibayar", f'=SUM(C{c1}:C{c2})', RP)
-    s.isi("A56", f'="Dibayar "&{na}'); s.isi("B56", f'=SUMIFS(C{c1}:C{c2},D{c1}:D{c2},"A")', RP)
-    s.isi("A57", f'="Seharusnya ditanggung "&{na}'); s.isi("B57", f"=ROUND(B55*{pa},0)", RP)
+    s.isi("A56", f'="Dibayar "&{na}'); s.isi("B56", f'=SUMIFS(C{c1}:C{c2},D{c1}:D{c2},"A")', RPS)
+    s.isi("A57", f'="Seharusnya ditanggung "&{na}'); s.isi("B57", f"=ROUND(B55*{pa},0)", RPS)
     s.isi("A58", "Penyelesaian"); s.ws.merge_cells("B58:G58")
     s.isi("B58", f'=IF(COUNTA(C{c1}:C{c2})<>COUNTIF(D{c1}:D{c2},"A")+COUNTIF(D{c1}:D{c2},"B"),"Isi kolom Dibayar oleh dengan A atau B",IF(B56=B57,"Impas",IF(B56>B57,{nb}&" transfer "&{rp("B56-B57")}&" ke "&{na},{na}&" transfer "&{rp("B57-B56")}&" ke "&{nb})))', tebal=True)
     s.kepala(60, ["Untuk apa", "Tanggal", "Jumlah", "Dibayar oleh (A/B)"])
@@ -733,22 +827,193 @@ def bersama(wb, P, contoh):
     s.pilihan(f"D{c1}:D{c2}", "A,B")
 
 
+# ---------------------------------------------------------------- Laporan
+KODE = {"Pemasukan": "4-1", "Tetap": "5-1", "Kebutuhan": "5-2", "Keinginan": "5-3", "Tak Terduga": "5-4", "Utang": "2-1", "Tabungan": "1-2"}
+
+
+def laporan(wb, P, baris_cek):
+    s = Lembar(wb, "Laporan", "Laporan realisasi anggaran", None, [12, 44, 19, 19, 19, 13], BIRU, satu_halaman=True)
+    c = P["cek"]
+    s.ws["A2"] = f'="Untuk bulan yang berakhir "&DAY(EOMONTH({c},0))&" "&CHOOSE(MONTH({c}),{NAMA_PENUH})&" "&YEAR({c})&"  |  disajikan dalam Rupiah"'
+    s.kepala(4, ["Kode akun", "Uraian", "Anggaran", "Realisasi", "Selisih", "Realisasi %"])
+    r = 5
+
+    def baris(kode, nama, a, b, arah, gaya=None):
+        """arah 1: lebih besar lebih baik; -1: lebih kecil lebih baik."""
+        nonlocal r
+        fmt, tebal = (RPS, True) if gaya else (RP, False)
+        s.isi(f"A{r}", kode, tebal=tebal); s.isi(f"B{r}", nama, tebal=tebal)
+        s.isi(f"C{r}", a, fmt, tebal=tebal); s.isi(f"D{r}", b, fmt, tebal=tebal)
+        s.isi(f"E{r}", f"=D{r}-C{r}" if arah > 0 else f"=C{r}-D{r}", fmt, tebal=tebal)
+        s.isi(f"F{r}", f"=IF(C{r}>0,D{r}/C{r},0)", PCT, tebal=tebal)
+        if gaya:
+            s.garis_total(r, 6, gaya)
+        else:
+            s.ws[f"B{r}"].alignment = Alignment(horizontal="left", vertical="center", indent=2)
+        r += 1
+        return r - 1
+
+    def judul(teks):
+        nonlocal r
+        s.isi(f"A{r}", teks)
+        s.ws[f"A{r}"].font, s.ws[f"A{r}"].border = huruf(10, NAVY, bold=True), Border()
+        s.ws.row_dimensions[r].height = 24
+        r += 1
+
+    def kelompok(sifat, label, arah):
+        r1 = r
+        anggota = [x for _, x in D.KATEGORI if x == sifat]
+        for n, src in enumerate((x for x, (_, sf) in enumerate(D.KATEGORI, KT1) if sf == sifat), 1):
+            real = f"=CekBulanan!D{baris_cek[src]}" if src in baris_cek else f'=IF(Anggaran!$A{src}="",0,{neto(f"Anggaran!$A{src}", c, sifat)})'
+            baris(f'=IF(Anggaran!A{src}="","","{KODE[sifat]}{n:02d}")', f'=IF(Anggaran!A{src}="","",Anggaran!A{src})', f"=Anggaran!I{src}", real, arah)
+        if len(anggota) == 1:
+            return r1
+        return baris(None, label, f"=SUM(C{r1}:C{r-1})", f"=SUM(D{r1}:D{r-1})", arah, GARIS_SUBTOTAL)
+
+    judul("PEMASUKAN")
+    masuk = kelompok("Pemasukan", "Jumlah pemasukan", 1)
+    judul("PENGELUARAN")
+    sub = [kelompok(x, "Jumlah " + {"Tetap": "biaya tetap"}.get(x, x.lower()), -1) for x in KONSUMSI]
+    luar = baris(None, "Jumlah pengeluaran", *("=" + "+".join(f"{k}{x}" for x in sub) for k in "CD"), -1, GARIS_TOTAL)
+    surplus = baris(None, "Surplus sebelum utang dan tabungan", *(f"={k}{masuk}-{k}{luar}" for k in "CD"), 1, GARIS_TOTAL)
+    judul("PENGGUNAAN SURPLUS")
+    utang_, tab = kelompok("Utang", "Jumlah utang", 1), kelompok("Tabungan", "Jumlah tabungan", 1)
+    belum = baris(None, "Belum dikategorikan", 0, "=CekBulanan!B14", -1)
+    akhir = baris(None, "SISA KAS BULAN INI", *(f"={k}{surplus}-{k}{utang_}-{k}{tab}-{k}{belum}" for k in "CD"), 1, GARIS_TOTAL)
+    s.warnai(f"E5:E{akhir}", "AND(ISNUMBER($E5),$E5<0)", None, "9C1C12")
+    s.pudar(f"A5:F{akhir}", 'AND($A5="",$B5="")')
+    s.catatan(f"A{r+1}", "Selisih positif berarti lebih baik dari anggaran; dalam kurung berarti lebih buruk.")
+    s.catatan(f"A{r+2}", "Transfer antar rekening tidak dihitung sebagai pemasukan maupun pengeluaran.")
+    s.isi(f"A{r+3}", f'=IF(ABS(D{akhir}-CekBulanan!B15)+ABS(C{akhir}-Anggaran!B8)<1,"Kontrol: cocok dengan CekBulanan dan Anggaran.","Kontrol: TIDAK COCOK dengan CekBulanan atau Anggaran, ada rumus yang tertimpa.")')
+    s.ws[f"A{r+3}"].font, s.ws[f"A{r+3}"].border = huruf(9, REDUP), Border()
+    s.merah(f"A{r+3}", f'ISNUMBER(SEARCH("TIDAK",$A{r+3}))')
+    s.ws.freeze_panes, s.ws.print_title_rows = "A5", "1:4"
+    s.ws.page_setup.orientation = "portrait"
+
+
+# ---------------------------------------------------------------- Dasbor
+def dasbor(wb, P):
+    c = P["cek"]
+    s = Lembar(wb, "Dasbor", "Dasbor keuangan rumah tangga", f'="Posisi "&{bln(c)}&". Ganti bulan di Pengaturan > Bulan yang dicek."', [15, 15, 2, 15, 15, 2, 15, 15, 2, 15, 15, 2, 15, 15], BIRU, satu_halaman=True)
+    ws = s.ws
+    ws.page_setup.orientation = "portrait"
+    persen = lambda a, b: f'IF({b}>0,FIXED(100*{a}/{b},0)&"% dari "&{rp(b)},"Belum ada rencana")'
+    kartu = [
+        ("A", "Pemasukan", "=CekBulanan!B9", RPK, "=" + persen("CekBulanan!B9", "Anggaran!B4")),
+        ("D", "Pengeluaran", "=CekBulanan!B10", RPK, "=" + persen("CekBulanan!B10", "Anggaran!B5")),
+        ("G", "Tabungan", "=CekBulanan!B11", RPK, "=" + persen("CekBulanan!B11", "Anggaran!B7")),
+        ("J", "Sisa kas", "=CekBulanan!B15", RPK, "Setelah utang dan tabungan"),
+        ("M", "Skor bulan ini", '=IFERROR(INDEX(CekBulanan!$G$51:$G$62,MATCH(CekBulanan!$B$4,CekBulanan!$A$51:$A$62,0)),"")', "0", "Dari 100"),
+    ]
+    for k, label, v, f, sub in kartu:
+        k2 = chr(ord(k) + 1)
+        for r, isi, font, rata in ((4, label, huruf(9, REDUP, bold=True), "bottom"), (5, v, huruf(18, NAVY, bold=True), "center"), (6, sub, huruf(9, REDUP), "top")):
+            ws.merge_cells(f"{k}{r}:{k2}{r}")
+            x = ws[f"{k}{r}"]
+            x.value, x.font, x.alignment = isi, font, Alignment(horizontal="left", vertical=rata, indent=1)
+            for q in (k, k2):
+                ws[f"{q}{r}"].fill = ISI(ABU)
+        ws[f"{k}5"].number_format = f
+        for q in (k, k2):
+            ws[f"{q}4"].border = Border(top=sisi("medium"))
+    ws.row_dimensions[4].height, ws.row_dimensions[5].height, ws.row_dimensions[6].height = 24, 32, 22
+    s.merah("J5", "$J$5<0")
+
+    def lebar(r, k1, k2):
+        """Garis bawah menerus melewati kolom sela."""
+        for i in range(ws[f"{k1}1"].column, ws[f"{k2}1"].column + 1):
+            ws.cell(r, i).border = GARIS
+
+    s.bagian(8, "Catatan bulan ini")
+    for r, (label, src) in enumerate((("Yang berjalan baik", "B6"), ("Kategori yang jebol", "B7"), ("Satu perbaikan", "B8")), 9):
+        s.isi(f"A{r}", label, tebal=True)
+        ws.merge_cells(f"D{r}:N{r}")
+        s.isi(f"D{r}", f"=CekBulanan!{src}", wrap=True)
+        lebar(r, "A", "N")
+        ws.row_dimensions[r].height = 22
+
+    s.bagian(31, "Pengeluaran terbesar")
+    kepala = [None] * 14
+    kepala[0], kepala[3], kepala[4], kepala[6], kepala[7], kepala[9] = "Kategori", "Realisasi", "Batas", "Sisa batas", "Terpakai", "Status"
+    s.kepala(32, kepala)
+    hb = lambda k: f"Hitung_Bulanan!${k}${HB1}:${k}${HB2}"
+    for i, r in enumerate(range(33, 41), 1):
+        kunci = f"LARGE({hb('Q')},{i})"
+        ambil = lambda rng, kosong: f"=IF({kunci}>0,INDEX({rng},MATCH({kunci},{hb('Q')},0)),{kosong})"
+        s.isi(f"A{r}", ambil(hb("A"), '""'))
+        s.isi(f"D{r}", ambil(hb("P"), "0"), RP); s.isi(f"E{r}", ambil(BATAS, "0"), RP)
+        s.isi(f"G{r}", f"=E{r}-D{r}", RP); s.isi(f"H{r}", f"=IF(E{r}>0,D{r}/E{r},0)", PCT)
+        s.isi(f"J{r}", f'=IF(A{r}="","",IF(D{r}<=E{r},"Aman",IF(D{r}<=E{r}*(1+{P["toleransi"]}),"Sedikit lewat","Jebol")))')
+        lebar(r, "A", "N")
+    s.merah("J33:J40", '$J33="Jebol"'); s.hijau("J33:J40", '$J33="Aman"'); s.kuning("J33:J40", '$J33="Sedikit lewat"')
+
+    s.bagian(42, "Posisi keuangan")
+    kepala = [None] * 14
+    kepala[0], kepala[3], kepala[6] = "Pos", "Jumlah", "Keterangan"
+    s.kepala(43, kepala)
+    S, A = 22, 23  # baris Snowball dan Avalanche di Utang
+    bebas = f'IF(Utang!$B$8="Snowball",Utang!$D${S},Utang!$D${A})'
+    pos = [
+        ("Sisa utang", f"=Utang!$B${U2+1}", f'=IF(Utang!$B${U2+1}=0,"Tidak ada utang tercatat.",IF(ISNUMBER({bebas}),"Lunas semua "&{bln(bebas)}&" dengan metode "&Utang!$B$8&".","Belum lunas dalam 20 tahun: naikkan pembayaran."))'),
+        ("Dana darurat terkumpul", "=Tabungan!$C$14+0", '=IF(Tabungan!$B$14>0,FIXED(100*Tabungan!$C$14/Tabungan!$B$14,0)&"% dari target "&' + rp("Tabungan!$B$14") + '&".","Isi Transaksi dulu.")'),
+        ("Setoran tabungan per bulan", "=Tabungan!$I$20", '=IF(Tabungan!$J$20>0,"Kurang "&' + rp("Tabungan!$J$20") + '&" per bulan supaya semua tujuan tepat waktu.",IF(Tabungan!$I$20>0,"Semua tujuan tepat waktu.","Belum ada setoran."))'),
+        ("Tagihan bulan depan", f"=Tagihan!$B$37", "=\"Saldo awal rekening: \"&Tagihan!$B$9&\".\""),
+        ("Potensi hemat setahun", "=Kebocoran!$E$5", '=IF(Kebocoran!$B$11="","Belum ada kebocoran yang terbaca.","Terbesar: "&Kebocoran!$B$11&", "&' + rp("Kebocoran!$I$11") + '&" per tahun.")'),
+    ]
+    for r, (a, v, ket) in enumerate(pos, 44):
+        s.isi(f"A{r}", a); s.isi(f"D{r}", v, RPS, tebal=True)
+        ws.merge_cells(f"G{r}:N{r}")
+        s.isi(f"G{r}", ket)
+        lebar(r, "A", "N")
+
+    s.bagian(50, "Data grafik")
+    kepala = [None] * 14
+    kepala[0], kepala[1], kepala[3], kepala[6], kepala[7], kepala[9] = "Bulan", "Pemasukan", "Pengeluaran", "Kelompok", "Batas", "Realisasi"
+    s.kepala(51, kepala)
+    for i, r in enumerate(range(52, 58)):
+        b = f"EDATE(MAX({P['dasar']},EDATE({c},-5)),{i})"
+        s.isi(f"A{r}", "=" + bln(b), rata="left")  # teks, supaya nama bulan di grafik selalu Indonesia
+        dasar, lanjut = f"MATCH({b},Anggaran!$C$14:$E$14,0)", f"MATCH({b},Hitung_Bulanan!$C$4:$N$4,0)"
+        jml = lambda *sf: "+".join(f'IFERROR(SUMIFS(INDEX(Anggaran!$C${KT1}:$E${KT2},0,{dasar}),{SIFAT},"{x}"),IFERROR(SUMIFS(INDEX(Hitung_Bulanan!$C${HB1}:$N${HB2},0,{lanjut}),{hb("B")},"{x}"),0))' for x in sf)
+        s.isi(f"B{r}", "=" + jml("Pemasukan"), RP); s.isi(f"D{r}", "=" + jml(*KONSUMSI), RP)
+        lebar(r, "A", "E")
+    for r, sf in enumerate((*KONSUMSI, "Utang", "Tabungan"), 52):
+        s.isi(f"G{r}", sf); s.isi(f"H{r}", f"={batas_sifat(sf)}", RP)
+        s.isi(f"J{r}", f'=SUMIFS(CekBulanan!$D$20:$D$41,CekBulanan!$B$20:$B$41,"{sf}")', RP)
+        lebar(r, "G", "K")
+
+    def batang(judul, deret, kat, sel):
+        ch = BarChart()
+        ch.type, ch.title, ch.gapWidth, ch.overlap, ch.roundedCorners = "col", judul, 70, -5, False
+        ch.width, ch.height = 14.8, 10.6
+        for kol, nama, warna in deret:
+            ch.add_data(Reference(ws, min_col=kol, min_row=52, max_row=57))
+            ch.series[-1].tx, ch.series[-1].graphicalProperties = SeriesLabel(v=nama), GraphicalProperties(solidFill=warna, ln=LineProperties(noFill=True))
+        ch.set_categories(Reference(ws, min_col=kat, min_row=52, max_row=57))
+        ch.x_axis.number_format, ch.y_axis.number_format = "[$-421]mmm yyyy", "#,##0.0,,"
+        ch.x_axis.delete = ch.y_axis.delete = ch.legend.overlay = ch.title.overlay = False
+        rapikan(ch)
+        ws.add_chart(ch, sel)
+    batang("Pemasukan dan pengeluaran (juta Rupiah)", ((2, "Pemasukan", BIRU), (4, "Pengeluaran", "F47230")), 1, "A13")
+    batang("Batas dibanding realisasi (juta Rupiah)", ((8, "Batas", "C3CBD6"), (10, "Realisasi", BIRU)), 7, "H13")
+    ws.freeze_panes = "A3"
+
+
 # ---------------------------------------------------------------- Petunjuk
 def petunjuk(wb, contoh):
-    s = Lembar(wb, "Petunjuk", "Anggaran Rumah Tangga", "DATA CONTOH FIKTIF. Lihat cara kerjanya di sini, lalu isi versi kosong dengan data Anda." if contoh else "Versi kosong, siap diisi.", [30, 70, 26])
+    s = Lembar(wb, "Petunjuk", "Anggaran Rumah Tangga", "DATA CONTOH FIKTIF. Lihat cara kerjanya di sini, lalu isi versi kosong dengan data Anda." if contoh else "Versi kosong, siap diisi.", [30, 90, 16], BIRU, satu_halaman=True)
     s.bagian(4, "Cara pakai")
     for i, t in enumerate([
-        "Pengaturan: isi bulan dasar (awal dari 3 bulan mutasi) dan nama.",
+        "Google Sheets: ubah File > Setelan > Lokal ke Indonesia. Lalu isi bulan dasar dan nama di Pengaturan.",
         "Transaksi: tempel mutasi rekening 3 bulan. Hapus nomor rekening dan kartu dulu.",
         "Lihat pemeriksaan di bawah. Kalau ada yang belum dikategorikan, tambah kata kuncinya di Kamus.",
-        "Utang, Tagihan, Tabungan: isi sel kuning.",
+        "Utang, Tagihan, Tabungan: isi sel krem.",
         "Anggaran: periksa batas yang disarankan, timpa di kolom H kalau perlu.",
         "Tiap akhir bulan: tempel mutasi baru di bawah yang lama, majukan 'Bulan yang dicek', buka CekBulanan."], 1):
-        s.isi(f"A{4+i}", f"Langkah {i}"); s.isi(f"B{4+i}", t, wrap=True)
-        s.ws.row_dimensions[4 + i].height = 28
+        s.isi(f"A{4+i}", f"Langkah {i}", tebal=True); s.isi(f"B{4+i}", t); s.ws[f"C{4+i}"].border = GARIS
     s.bagian(12, "Arti warna")
-    s.isi("A13", "Kuning, huruf biru", input=True); s.isi("B13", "Sel yang Anda isi")
-    s.isi("A14", "Putih, huruf hitam/hijau"); s.isi("B14", "Rumus (hijau = diambil dari sheet lain). Jangan ditimpa.")
+    s.isi("A13", "Krem, huruf biru", input=True); s.isi("B13", "Sel yang Anda isi")
+    s.isi("A14", "Huruf hitam"); s.isi("B14", "Rumus. Jangan ditimpa. Angka minus ditulis dalam kurung, nol ditulis strip.")
     s.bagian(16, "Pemeriksaan data")
     s.kepala(17, ["Periksa", "Kalau tidak nol", "Jumlah"])
     T = lambda k: f"Transaksi!${k}${TX1}:${k}${TX2}"
@@ -763,26 +1028,34 @@ def petunjuk(wb, contoh):
     s.merah("C18:C21", "C18>0"); s.hijau("C18:C21", "C18=0")
     s.bagian(23, "Isi workbook")
     for r, (a, b) in enumerate([
+        ("Dasbor", "Ringkasan satu halaman: angka utama, grafik, dan yang perlu perhatian"), ("Laporan", "Laporan realisasi anggaran bulanan, siap cetak"),
         ("Anggaran", "Prompt 1: anggaran lengkap, batas, target tabungan, urutan utang"), ("Kebocoran", "Prompt 2: 10 kebocoran terbesar dan naskah menelepon"),
         ("Tagihan", "Prompt 3: kalender tagihan, geser tanggal, pengingat"), ("Tabungan", "Prompt 4: setoran per tujuan dan rencana bulan seret"),
         ("Utang", "Prompt 5: snowball vs avalanche dan jadwal"), ("CekBulanan", "Prompt 6: evaluasi dan skor bulanan"), ("Bersama", "Prompt 7: pembagian untuk dua orang")], 24):
-        c = s.isi(f"A{r}", a); c.hyperlink = f"#'{a}'!A1"; c.font = Font(name="Arial", size=10, underline="single", color="0563C1")
-        s.isi(f"B{r}", b)
-    s.isi("A32", "Ide 7 prompt: @agentprompts.ai di Threads"); s.ws["A32"].hyperlink = "https://www.threads.com/@agentprompts.ai/post/DhUQqIVlmvS"; s.ws["A32"].border = Border()
-    s.isi("A33", "Ini alat bantu hitung, bukan nasihat keuangan profesional."); s.ws["A33"].border = Border()
+        c = s.isi(f"A{r}", a)
+        c.hyperlink = Hyperlink(ref=c.coordinate, location=f"'{a}'!A1", display=a)  # tanpa display, Google Sheets menampilkan "#gid=..."
+        c.font = huruf(warna="0563C1", underline="single")
+        s.isi(f"B{r}", b); s.ws[f"C{r}"].border = GARIS
+    s.catatan("A34", "Sheet hitungan (Hitung_... dan Jadwal_...) disembunyikan. Untuk melihatnya: Google Sheets menu Lihat > Sheet tersembunyi; Excel klik kanan tab > Unhide.")
+    s.catatan("A35", "Ide 7 prompt: @agentprompts.ai di Threads"); s.ws["A35"].hyperlink = "https://www.threads.com/@agentprompts.ai/post/DhUQqIVlmvS"
+    s.catatan("A36", "Ini alat bantu hitung, bukan nasihat keuangan profesional.")
 
 
 def buat(tujuan, contoh):
     wb = Workbook()
+    Lembar.semua = []
     wb.remove(wb.active)
     petunjuk(wb, contoh)
     P = pengaturan(wb, contoh)
     assert P["rencana"] == "Pengaturan!$B$7"  # dirujuk Utang
     transaksi(wb, contoh); kamus(wb); anggaran(wb, P); kebocoran(wb, P)
-    tagihan(wb, P, contoh); tabungan(wb, P, contoh); utang(wb, contoh); cek_bulanan(wb, P); hitung_bulanan(wb); bersama(wb, P, contoh)
-    urut = ["Petunjuk", "Pengaturan", "Transaksi", "Kamus", "Anggaran", "Kebocoran", "Tagihan", "Tabungan", "Utang", "CekBulanan", "Bersama"]
+    tagihan(wb, P, contoh); tabungan(wb, P, contoh); utang(wb, contoh); baris_cek = cek_bulanan(wb, P); hitung_bulanan(wb, P); bersama(wb, P, contoh)
+    laporan(wb, P, baris_cek); dasbor(wb, P)
+    urut = ["Petunjuk", "Dasbor", "Laporan", "Pengaturan", "Transaksi", "Kamus", "Anggaran", "Kebocoran", "Tagihan", "Tabungan", "Utang", "CekBulanan", "Bersama"]
     wb._sheets.sort(key=lambda w: urut.index(w.title) if w.title in urut else 99)
-    wb.active = 0
+    for s in Lembar.semua:
+        s.selesai()
+    wb.active = 1 if contoh else 0
     wb.calculation.fullCalcOnLoad = True
     wb.save(tujuan)
     return tujuan

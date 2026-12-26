@@ -195,6 +195,27 @@ def test_cek_bulanan(wb):
     assert ws["B7"].value.startswith("Makan di Luar lewat")
 
 
+def test_laporan_dan_dasbor(wb):
+    kat, _ = rekap()
+    ws, cek = wb["Laporan"], wb["CekBulanan"]
+    baris = tabel(ws, 5, 60, "B")
+    for k in ("Gaji", "Makan di Luar", "Cicilan Utang", "Tabungan"):
+        assert ws[f"D{baris[k]}"].value == kat[k, 11]
+    keluar = sum(v for (k, m), v in kat.items() if m == 11 and SIFAT[k] in KONSUMSI)
+    assert ws[f"D{baris['Jumlah pengeluaran']}"].value == keluar
+    akhir = baris["SISA KAS BULAN INI"]
+    assert (ws[f"C{akhir}"].value, ws[f"D{akhir}"].value) == (wb["Anggaran"]["B8"].value, cek["B15"].value)
+    assert any(str(ws[f"A{r}"].value).startswith("Kontrol: cocok") for r in range(akhir, akhir + 6))
+
+    ws = wb["Dasbor"]
+    assert [ws[f"{k}5"].value for k in "ADGJM"] == [15_000_000, keluar, kat["Tabungan", 11], cek["B15"].value, cek["G51"].value]
+    urut = sorted(((v, k) for (k, m), v in kat.items() if m == 11 and SIFAT[k] in KONSUMSI), reverse=True)[:8]
+    assert [(ws[f"D{r}"].value, ws[f"A{r}"].value) for r in range(33, 41)] == urut
+    for r, m in zip(range(52, 56), (8, 9, 10, 11)):
+        assert ws[f"B{r}"].value == sum(v for (k, b), v in kat.items() if b == m and SIFAT[k] == "Pemasukan")
+        assert ws[f"D{r}"].value == sum(v for (k, b), v in kat.items() if b == m and SIFAT[k] in KONSUMSI)
+
+
 def test_bersama(wb):
     ws = wb["Bersama"]
     assert ws["B9"].value + ws["C9"].value == pytest.approx(ws["B11"].value + ws["C11"].value)
@@ -268,6 +289,7 @@ def test_kompatibel_google_sheets(tmp_path):
 
 def test_kosong(kosong):
     assert kosong["Anggaran"]["B8"].value == 0
+    assert kosong["Dasbor"]["A5"].value == 0 and kosong["Dasbor"]["A33"].value in (None, "")
     assert kosong["Transaksi"]["B6"].value is None
     assert kosong["CekBulanan"]["B5"].value == "Belum ada transaksi di bulan ini"
     assert kosong["Utang"]["A26"].value == "Tidak ada utang tercatat."
